@@ -1407,6 +1407,7 @@ kbd {
 .ev-head {
   position: sticky;
   top: 0;
+  z-index: 1; /* above the absolutely positioned (virtualised) rows scrolling under it */
   background: var(--bg-2);
   color: var(--muted);
   font-weight: 600;

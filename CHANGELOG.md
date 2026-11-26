@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1 (2026-11-27)
+
+- Fix: in a scrolled WebSocket **Event stream**, messages were drawn over the sticky Data / Length / Time header.
+
 ## 1.3.0 (2026-11-27)
 
 - **No more hangs in big apps**: the WebSocket check asked DevTools for its whole network log, which on a dev server with a thousand modules is tens of MB, and DevTools froze while building it. WebSockets now have their own **WS** view (next to the filters) and are captured only while it is open; **REST + GQL** never touches that API.

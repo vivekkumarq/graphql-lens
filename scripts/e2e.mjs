@@ -203,6 +203,8 @@ try {
     total === 20 && (await count()) === 20,
     `${await count()} captured in ${Date.now() - t0} ms`,
   );
+  // the one getHAR() at start-up (requests made before the panel opened) is done by now
+  const harAtStart = await panel.evaluate(() => window.__getHAR);
 
   const expected = [
     'GetUsers',
@@ -267,8 +269,8 @@ try {
   check('Subscriptions (More filters dropdown): the SSE one', (await count()) === 1, `${await count()}`);
   check(
     'REST + GQL never polls getHAR, so DevTools is not frozen for WebSockets',
-    (await panel.evaluate(() => window.__getHAR)) === 0,
-    `${await panel.evaluate(() => window.__getHAR)} calls`,
+    (await panel.evaluate(() => window.__getHAR)) === harAtStart,
+    `${(await panel.evaluate(() => window.__getHAR)) - harAtStart} calls`,
   );
   await chip('WS');
   await until(async () => ((await count()) >= 3 ? 1 : 0), 8000);
@@ -288,6 +290,19 @@ try {
   await clickByText('.ev-data', '{"type":"tick","symbol":"BTC"');
   await panel.waitForSelector('.events .cm-editor', { timeout: 5000 });
   check('clicking a message shows it in full', (await text('.events .code-view')).includes('"price"'));
+  check(
+    'the message list header stays on top of scrolled rows',
+    await panel.evaluate(() => {
+      const list = document.querySelector('.events-list');
+      list.style.maxHeight = '120px';
+      list.scrollTop = 60;
+      const r = list.querySelector('.ev-head').getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      list.style.maxHeight = '';
+      list.scrollTop = 0;
+      return !!hit?.closest('.ev-head');
+    }),
+  );
   await search('');
   await shot('4-websocket-events');
   await panel.select('select[aria-label="Message direction"]', 'send');
