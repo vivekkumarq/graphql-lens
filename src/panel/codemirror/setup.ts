@@ -1,5 +1,13 @@
 import { EditorState, type Extension } from '@codemirror/state';
-import { EditorView, drawSelection, highlightSpecialChars, keymap, lineNumbers } from '@codemirror/view';
+import {
+  EditorView,
+  ViewPlugin,
+  drawSelection,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+  type ViewUpdate,
+} from '@codemirror/view';
 import {
   HighlightStyle,
   StreamLanguage,
@@ -10,7 +18,13 @@ import {
   syntaxHighlighting,
 } from '@codemirror/language';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
+import {
+  getSearchQuery,
+  highlightSelectionMatches,
+  search,
+  searchKeymap,
+  searchPanelOpen,
+} from '@codemirror/search';
 import { json } from '@codemirror/lang-json';
 import { tags as t } from '@lezer/highlight';
 
@@ -81,7 +95,8 @@ const bracketFold = foldService.of((state, lineStart, lineEnd) => {
   const close = open === '{' ? '}' : open === '[' ? ']' : open === '(' ? ')' : null;
   if (!close || !open) return null;
   const from = lineStart + line.length;
-  const text = state.doc.sliceString(from, Math.min(state.doc.length, from + 2_000_000));
+  // runs for every visible line on every scroll, so give up on blocks longer than this
+  const text = state.doc.sliceString(from, Math.min(state.doc.length, from + 200_000));
   let depth = 1;
   let inString = false;
   for (let i = 0; i < text.length; i++) {
@@ -162,19 +177,74 @@ const theme = EditorView.theme({
   },
 });
 
+const MAX_COUNT = 10_000;
+
+/** "3 of 12" next to the search box: CodeMirror's search panel has no match count of its own. */
+const searchCount = ViewPlugin.fromClass(
+  class {
+    constructor(readonly view: EditorView) {}
+
+    update(u: ViewUpdate) {
+      const open = searchPanelOpen(u.state);
+      if (
+        open &&
+        (u.docChanged ||
+          u.selectionSet ||
+          !searchPanelOpen(u.startState) ||
+          getSearchQuery(u.startState) !== getSearchQuery(u.state))
+      )
+        queueMicrotask(() => this.render()); // once the panel's DOM exists
+    }
+
+    render() {
+      const field = this.view.dom.querySelector<HTMLInputElement>('.cm-search input[name="search"]');
+      if (!field) return;
+      let out = field.nextElementSibling as HTMLElement | null;
+      if (!out?.classList.contains('cm-search-count')) {
+        out = document.createElement('span');
+        out.className = 'cm-search-count';
+        out.setAttribute('aria-live', 'polite');
+        field.after(out);
+      }
+      const { state } = this.view;
+      const query = getSearchQuery(state);
+      let n = 0;
+      let at = 0;
+      if (query.search && query.valid) {
+        const sel = state.selection.main;
+        const cursor = query.getCursor(state);
+        for (let m = cursor.next(); !m.done && n < MAX_COUNT; m = cursor.next()) {
+          n++;
+          if (m.value.from === sel.from && m.value.to === sel.to) at = n;
+        }
+      }
+      const total = n >= MAX_COUNT ? `${MAX_COUNT}+` : String(n);
+      out.textContent = !query.search
+        ? ''
+        : n === 0
+          ? 'No results'
+          : at
+            ? `${at} of ${total}`
+            : `${total} found`;
+      out.classList.toggle('none', !!query.search && n === 0);
+    }
+  },
+);
+
 export function editorExtensions(language: CodeLanguage, editable: boolean, wrap: boolean): Extension[] {
   return [
     lineNumbers(),
-    foldGutter({ openText: '▾', closedText: '▸' }),
+    // plain text has no blocks worth folding, and scanning it for some on every scroll is slow
+    language === 'text' ? [] : foldGutter({ openText: '▾', closedText: '▸' }),
     highlightSpecialChars(),
     drawSelection(),
     bracketMatching(),
     highlightSelectionMatches(),
     search({ top: true }),
+    searchCount,
     syntaxHighlighting(highlight),
     theme,
-    language === 'json' ? json() : language === 'graphql' ? graphqlLanguage : [],
-    language === 'json' ? [] : bracketFold,
+    language === 'json' ? json() : language === 'graphql' ? [graphqlLanguage, bracketFold] : [],
     wrap ? EditorView.lineWrapping : [],
     editable ? history() : [],
     EditorState.readOnly.of(!editable), // read-only still allows focus, selection and Ctrl+F

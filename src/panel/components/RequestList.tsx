@@ -8,7 +8,7 @@ import {
   type MouseEvent,
 } from 'react';
 import type { GraphQLRequest } from '../../types/graphql';
-import { StatusBadge, TypeBadge } from './Badges';
+import { MethodTag, StatusBadge, TypeBadge } from './Badges';
 import { formatBytes, formatDuration, formatTime, shortUrl } from '../utils/format';
 
 const ROW = 28; // fixed row height keeps virtualization trivial
@@ -49,6 +49,7 @@ const Row = memo(function Row({
     >
       <span role="gridcell" className="col-name" title={req.operations.map((o) => o.name).join('\n')}>
         <TypeBadge type={op?.operationType} persisted={!!op?.persistedQueryHash} kind={req.kind} />
+        {req.kind === 'rest' && <MethodTag method={req.method} />}
         <span className="name">{op?.name}</span>
         {req.isBatch && (
           <span className="batch" title="Batched request">
@@ -80,7 +81,7 @@ const Row = memo(function Row({
         {formatTime(req.timestamp)}
       </span>
       <span role="gridcell" className="col-url" title={req.url}>
-        {(req.method !== 'POST' || req.kind === 'rest') && <b className="method">{req.method}</b>}
+        {req.method !== 'POST' && !req.kind && <b className="method">{req.method}</b>}
         {shortUrl(req.url)}
       </span>
     </div>

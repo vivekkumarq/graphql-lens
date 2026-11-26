@@ -44,6 +44,11 @@
   --m: #8250df;
   --s: #c2560b;
   --r: #0969da;
+  --m-get: #1a7f37;
+  --m-post: #bc4c00;
+  --m-put: #0969da;
+  --m-patch: #8250df;
+  --m-delete: #cf222e;
   --w: #bf3989;
   color-scheme: light;
 }
@@ -91,6 +96,11 @@
   --m: #b392f0;
   --s: #f0883e;
   --r: #58a6ff;
+  --m-get: #3fb950;
+  --m-post: #f0883e;
+  --m-put: #58a6ff;
+  --m-patch: #bc8cff;
+  --m-delete: #ff7b72;
   --w: #f778ba;
   color-scheme: dark;
 }
@@ -344,6 +354,19 @@ kbd {
 .chip.on {
   background: var(--accent);
   color: var(--accent-fg);
+}
+/* WebSockets are a separate view, so its chip sits apart from the REST + GQL filters */
+.chip-ws {
+  margin-left: 6px;
+  position: relative;
+}
+.chip-ws::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 4px;
+  bottom: 4px;
+  border-left: 1px solid var(--line-strong);
 }
 .chip-count {
   margin-left: 4px;
@@ -812,7 +835,9 @@ kbd {
   flex-direction: column;
   border: 1px solid var(--line);
   border-radius: 5px;
-  overflow: hidden;
+  /* clip, not hidden: hidden makes this a scroll container, which stops CodeMirror's sticky
+     search bar from staying in view while the tab scrolls */
+  overflow: clip;
   margin-bottom: 10px;
   min-width: 0;
 }
@@ -1293,12 +1318,8 @@ kbd {
   max-height: none; /* the column scrolls, not each box inside it */
 }
 .split-head {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   margin: 0;
   padding: 0 0 6px;
-  background: var(--bg);
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -1415,4 +1436,48 @@ kbd {
 }
 .ev-row.on {
   background: var(--row-active);
+}
+
+/* match count next to the code search box ("3 of 12") */
+.cm-search-count {
+  margin: 0 6px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cm-search-count.none {
+  color: var(--bad);
+}
+
+/* REST method, coloured so GET and POST calls are told apart at a glance */
+.method-tag {
+  --m: var(--muted);
+  flex: none;
+  display: inline-block;
+  min-width: 4.4em;
+  padding: 0 4px;
+  border-radius: 3px;
+  font: 700 10.5px / 17px var(--mono);
+  text-align: center;
+  color: var(--m);
+  background: color-mix(in srgb, var(--m) 15%, transparent);
+}
+.m-get {
+  --m: var(--m-get);
+}
+.m-post {
+  --m: var(--m-post);
+}
+.m-put {
+  --m: var(--m-put);
+}
+.m-patch {
+  --m: var(--m-patch);
+}
+.m-delete {
+  --m: var(--m-delete);
+}
+.details-url .method-tag {
+  margin-right: 2px;
 }

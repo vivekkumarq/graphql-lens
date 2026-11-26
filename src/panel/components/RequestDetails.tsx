@@ -6,7 +6,7 @@ import { prettyJSON } from '../../graphql/formatter';
 import { authToken } from '../../network/headers';
 import { copyText } from '../utils/clipboard';
 import { formatBytes, formatDuration, formatTime } from '../utils/format';
-import { StatusBadge, TypeBadge } from './Badges';
+import { MethodTag, StatusBadge, TypeBadge } from './Badges';
 import { Icon } from './Icon';
 import { QueryTab } from './tabs/QueryTab';
 import { VariablesTab } from './tabs/VariablesTab';
@@ -246,7 +246,7 @@ export const RequestDetails = memo(function RequestDetails({
           )}
         </div>
         <div className="details-url" title={req.url}>
-          <b>{req.method}</b> {req.url}
+          {req.kind === 'rest' ? <MethodTag method={req.method} /> : <b>{req.method}</b>} {req.url}
         </div>
       </div>
       <div className="tabs" role="tablist" aria-label="Request detail tabs">

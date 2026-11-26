@@ -16,15 +16,35 @@ export interface CaptureOptions {
   captureWebSockets(): boolean;
   captureRest(): boolean;
   isPanelVisible(): boolean;
-  /** a socket (or the WS filter) is on screen, so its messages should update quickly */
+  /** the WS view is open: the only time WebSockets are captured */
   isWatchingSockets(): boolean;
 }
 
 type LiveEntry = HarEntryLike & { getContent?(cb: (content: string, encoding: string) => void): void };
 
-const WS_POLL_MS = 2000; // while a socket is on screen
-const WS_IDLE_POLL_MS = 15000; // otherwise: just find new sockets and refresh their message counts
-const WS_LOAD_MS = 20000; // poll quickly this long after the panel opens or the page navigates
+const WS_POLL_MS = 2000; // while the WS view is open
+
+// Bodies worth reading as text; anything else from a REST call is binary (files, protobuf, …).
+const TEXTUAL =
+  /json|text|xml|javascript|ecmascript|urlencoded|graphql|event-stream|multipart\/mixed|csv|yaml/i;
+const mb = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MB`;
+
+/**
+ * Why a body should not be pulled out of DevTools, if it shouldn't. Every getContent() copies the
+ * whole body through DevTools, so huge and binary ones would stall it for nothing.
+ */
+export function skipReason(
+  req: GraphQLRequest,
+  contentType: string,
+  size: number,
+  maxBytes: number,
+): string | undefined {
+  if (size > maxBytes)
+    return `This response is ${mb(size)}, over the ${mb(maxBytes)} limit, so it was not loaded (that keeps DevTools responsive). Raise the limit in Settings, or open it in the Network panel.`;
+  if (req.kind === 'rest' && contentType && !TEXTUAL.test(contentType))
+    return `Binary response (${contentType.split(';')[0]}), not loaded. Open it in the Network panel to see it.`;
+  return undefined;
+}
 
 // Per-page prefix keeps ids unique against requests restored from session storage.
 const PREFIX = Math.random().toString(36).slice(2, 7);
@@ -53,10 +73,17 @@ export async function responseStateFor(
       },
     };
   }
+  // REST bodies are parsed only when opened: summarising every tracker and config call was wasted
+  // work, and an "errors" key in a REST body is just data, not GraphQL errors.
+  if (rest)
+    return {
+      state: 'loaded',
+      body,
+      truncated: false,
+      summary: { kind: body.trim() ? 'text' : 'empty', errorCount: 0, partCount: 1 },
+    };
   try {
     const summary = await analyzeSummary(body, contentType);
-    // an "errors" key in a REST body is just data, not GraphQL errors
-    if (rest) Object.assign(summary, { errorCount: 0, firstError: undefined });
     return { state: 'loaded', body, truncated: false, summary };
   } catch (e) {
     return { state: 'failed', message: `Unable to parse response: ${String(e)}` };
@@ -79,13 +106,15 @@ export function startCapture(sink: CaptureSink, opts: CaptureOptions): () => voi
     if (!opts.isRecording()) return;
     try {
       if (isWebSocketEntry(entry)) {
-        if (opts.captureWebSockets()) handleWebSocket(entry);
+        if (opts.captureWebSockets() && opts.isWatchingSockets()) handleWebSocket(entry);
         return;
       }
       const req = normalizeEntry(entry, nextRequestId(), opts.captureRest());
       if (!req) return;
       sink.upsert(req);
       const contentType = responseContentType(entry);
+      const skip = skipReason(req, contentType, entry.response.content?.size ?? 0, opts.maxResponseBytes());
+      if (skip) return sink.patch(req.id, { response: { state: 'skipped', message: skip } });
       const done = (content: string | null | undefined, encoding?: string | null) => {
         void responseStateFor(
           decodeBody(content, encoding),
@@ -104,12 +133,9 @@ export function startCapture(sink: CaptureSink, opts: CaptureOptions): () => voi
     }
   };
 
-  // Pages open most of their sockets while loading, so poll quickly for a while after the panel
-  // opens or the page navigates.
-  let fastUntil = Date.now() + WS_LOAD_MS;
   const onFinished = (entry: chrome.devtools.network.Request) => handle(entry as unknown as LiveEntry);
   const onNavigated = (url: string) => {
-    fastUntil = Date.now() + WS_LOAD_MS;
+    ws.clear(); // the page's sockets are gone; don't grow the tracker forever
     sink.navigated(url);
   };
 
@@ -120,23 +146,23 @@ export function startCapture(sink: CaptureSink, opts: CaptureOptions): () => voi
   });
   network.onNavigated.addListener(onNavigated);
 
-  // WebSocket frames only reach extensions through getHAR. It serialises the whole network log
-  // (several MB on a busy page) and stalls DevTools while doing so, so poll every 2 s only while a
-  // socket is on screen, rarely otherwise, and never spend more than ~10% of the time on it.
+  // WebSocket frames only reach extensions through getHAR, which serialises DevTools' whole network
+  // log (several MB on a busy page, far more on a dev server serving a thousand modules) and freezes
+  // DevTools while it does. So it runs only while the WS view is open, and never more than ~10% of
+  // the time; REST and GraphQL capture never touch it after the first call.
   let last = 0;
   let cost = 0;
   const timer = setInterval(() => {
-    if (!opts.captureWebSockets() || !opts.isRecording() || !opts.isPanelVisible()) return;
+    if (!opts.isWatchingSockets() || !opts.captureWebSockets() || !opts.isRecording()) return;
+    if (!opts.isPanelVisible()) return;
     const start = Date.now();
-    const fast = opts.isWatchingSockets() || start < fastUntil;
-    const every = Math.max(fast ? WS_POLL_MS : WS_IDLE_POLL_MS, cost * 10);
-    if (start - last < every - 500) return; // 500 ms slack for timer jitter
+    if (start - last < Math.max(WS_POLL_MS, cost * 10) - 400) return; // slack for timer jitter
     last = start;
     network.getHAR((log) => {
       cost = Date.now() - start;
       for (const e of log.entries as unknown as HarEntryLike[]) if (isWebSocketEntry(e)) handleWebSocket(e);
     });
-  }, 1000);
+  }, 500);
 
   return () => {
     clearInterval(timer);

@@ -58,7 +58,14 @@ const browser = await puppeteer.launch({
   enableExtensions: [dist],
   devtools: true,
   defaultViewport: null,
-  args: ['--window-size=1600,1000', '--no-first-run', '--no-default-browser-check'],
+  args: [
+    '--window-size=1600,1000',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+    '--disable-background-timer-throttling',
+    '--no-first-run',
+    '--no-default-browser-check',
+  ],
 });
 
 try {
@@ -109,6 +116,13 @@ try {
     15000,
   );
   await panel.waitForSelector('.app', { timeout: 15000 });
+  // count getHAR calls: it serialises DevTools' whole network log, so only the WS view may poll it
+  await panel.evaluate(() => {
+    const net = chrome.devtools.network;
+    const getHAR = net.getHAR.bind(net);
+    window.__getHAR = 0;
+    net.getHAR = (cb) => (window.__getHAR++, getHAR(cb));
+  });
 
   const text = (sel) => panel.$eval(sel, (e) => e.textContent ?? '').catch(() => '');
   const count = async () => Number((await text('.count')).match(/^\d+/)?.[0] ?? 0);
@@ -182,11 +196,12 @@ try {
   // ---- capture every scenario ----
   const t0 = Date.now();
   await page.evaluate(() => window.demo.runAll());
-  const total = await until(async () => ((await count()) >= 23 ? count() : 0), 15000);
+  const total = await until(async () => ((await count()) >= 20 ? count() : 0), 15000);
+  await sleep(1500);
   check(
-    'captures 20 GraphQL scenarios, the REST call and both WebSocket connections',
-    total === 23,
-    `${total} captured in ${Date.now() - t0} ms`,
+    'REST + GQL lists 19 GraphQL scenarios and the REST call, no WebSocket rows',
+    total === 20 && (await count()) === 20,
+    `${await count()} captured in ${Date.now() - t0} ms`,
   );
 
   const expected = [
@@ -204,7 +219,6 @@ try {
     'FeedPage',
     'ProductPage',
     'Countdown',
-    'OnCountdown',
     'UploadAvatar',
     'AllProducts',
     'SlowReport',
@@ -230,8 +244,6 @@ try {
   check('search matches REST request bodies', (await count()) === 1, `${await count()}`);
   await search('limit=20');
   check('search matches query parameters in the URL', (await count()) === 1, `${await count()}`);
-  await search('"symbol":"ETH"');
-  check('search matches WebSocket messages', (await count()) === 1, `${await count()}`);
   await search('zz-no-such-request');
   check(
     'no match shows "No requests match" with Reset filters',
@@ -252,10 +264,17 @@ try {
   );
   await panel.select('select[aria-label="More filters"]', 'subscription');
   await sleep(150);
-  check('Subscriptions (More filters dropdown): SSE + WebSocket', (await count()) === 2, `${await count()}`);
+  check('Subscriptions (More filters dropdown): the SSE one', (await count()) === 1, `${await count()}`);
+  check(
+    'REST + GQL never polls getHAR, so DevTools is not frozen for WebSockets',
+    (await panel.evaluate(() => window.__getHAR)) === 0,
+    `${await panel.evaluate(() => window.__getHAR)} calls`,
+  );
   await chip('WS');
+  await until(async () => ((await count()) >= 3 ? 1 : 0), 8000);
   const wsLetters = await panel.$$eval('.row .type-badge', (b) => b.map((x) => x.textContent).join(''));
-  check('WS filter: both sockets (W) and the GraphQL subscription on one', (await count()) === 3, wsLetters);
+  check('WS view: both sockets (W) and the GraphQL subscription on one', (await count()) === 3, wsLetters);
+  check('the WS view polls for messages', (await panel.evaluate(() => window.__getHAR)) > 0);
   await openRow('/live-prices');
   await panel.waitForSelector('.events-list', { timeout: 5000 });
   const events = await text('.events-list');
@@ -271,12 +290,53 @@ try {
   check('clicking a message shows it in full', (await text('.events .code-view')).includes('"price"'));
   await search('');
   await shot('4-websocket-events');
+  await panel.select('select[aria-label="Message direction"]', 'send');
+  await sleep(200);
+  check(
+    'Event stream direction filter shows only sent messages',
+    await panel.$$eval(
+      '.ev-rows .ev-row',
+      (r) => r.length > 0 && r.every((x) => x.classList.contains('ev-send')),
+    ),
+  );
+  await panel.select('select[aria-label="Message direction"]', 'all');
+  await panel.type('.events-bar input', 'ETH');
+  await sleep(200);
+  check(
+    'Event stream text filter',
+    await panel.$$eval(
+      '.ev-rows .ev-data',
+      (d) => d.length > 0 && d.every((x) => x.textContent.includes('ETH')),
+    ),
+  );
+  await search('"symbol":"ETH"');
+  check('search matches WebSocket messages', (await count()) === 1, `${await count()}`);
+  await openRow('OnCountdown');
+  await tab('Response');
+  await until(async () => (await text('.response')).includes('Event 5'), 5000);
+  check('WebSocket subscription events are shown', (await text('.response')).includes('Event 5 · next'));
+  await search('');
   await chip('REST');
   check('REST filter', (await count()) === 1, `${await count()}`);
   await openRow('/api/search');
+  await tab('Request');
   check('REST call shows a Request tab with its body', (await text('.tab-body')).includes('shoes'));
+  check(
+    'REST query parameters are listed',
+    (await text('.params-table')).includes('limit') && (await text('.params-table')).includes('20'),
+  );
+  check(
+    'REST rows show their method in colour (POST)',
+    (await panel.$eval('.row.active .method-tag', (e) => `${e.textContent} ${e.className}`)) ===
+      'POST method-tag m-post',
+  );
+  await tab('Replay');
+  await panel.waitForSelector('.replay .cm-editor', { timeout: 10000 });
+  await (await panel.$('.replay-url .btn.primary')).click();
+  await panel.waitForSelector('.replay-result, .replay .banner.bad', { timeout: 15000 });
+  check('REST replay runs in the page', (await text('.replay-result')).includes('200'));
   await search('');
-  await chip('REST + GQL + WS');
+  await chip('REST + GQL');
   check('record button says Stop while recording', (await text('.btn.record')).trim() === 'Stop');
   await panel.select('select[aria-label="HTTP status"]', '4xx');
   await sleep(150);
@@ -285,6 +345,7 @@ try {
 
   // ---- details ----
   await openRow('GetUser');
+  await tab('Query');
   await panel.waitForSelector('.cm-editor', { timeout: 10000 });
   const structure = await text('.structure');
   check('query viewer renders with CodeMirror', !!(await panel.$('.cm-editor')));
@@ -352,10 +413,6 @@ try {
   await until(async () => (await text('.response')).includes('Deferred response #2'), 5000);
   check('@defer multipart parts are shown', (await text('.response')).includes('Deferred response #2'));
 
-  await openRow('OnCountdown');
-  await tab('Response');
-  await until(async () => (await text('.response')).includes('Event 5'), 5000);
-  check('WebSocket subscription events are shown', (await text('.response')).includes('Event 5 · next'));
   await openRow('Countdown');
   await tab('Response');
   await until(async () => (await text('.response')).includes('complete'), 5000);
@@ -366,6 +423,53 @@ try {
   const tLarge = Date.now();
   await panel.waitForSelector('.response .cm-editor', { timeout: 15000 });
   check('large (~2.5 MB) response renders', true, `${Date.now() - tLarge} ms`);
+
+  // ---- code search: focus, match count, and the search bar staying in view ----
+  await tab('Request + Response');
+  await panel.waitForSelector('.split2 .response .cm-editor', { timeout: 15000 });
+  const side = '.split2 > section:last-child';
+  await panel.click(`${side} .code-toolbar button[aria-label="Search"]`);
+  await sleep(200);
+  check(
+    'the search button puts the cursor in the search box',
+    await panel.evaluate(() => document.activeElement?.matches('.cm-search input[name="search"]')),
+  );
+  await devtools.keyboard.type('Product 12');
+  await sleep(400);
+  const found = await text(`${side} .cm-search-count`);
+  check('the number of matches is shown next to the search box', /^\d+ found$/.test(found), found);
+  await devtools.keyboard.press('Enter');
+  await sleep(300);
+  const at = await text(`${side} .cm-search-count`);
+  check('going to a match shows "1 of N"', /^1 of \d+$/.test(at), at);
+  const pinned = await panel.evaluate((side) => {
+    const col = document.querySelector(side);
+    col.scrollTop = 4000;
+    const bar = col.querySelector('.cm-panels-top').getBoundingClientRect();
+    const box = col.getBoundingClientRect();
+    return col.scrollTop > 1000 && bar.top >= box.top - 1 && bar.top <= box.top + 4;
+  }, side);
+  check('the search bar stays in view while scrolling down', pinned);
+  await devtools.keyboard.press('Escape');
+
+  // ---- every Copy menu item ----
+  const copyVia = async (label) => {
+    await panel.evaluate(() => (window.__copied = undefined));
+    await panel.click('.copy-btn');
+    await sleep(150);
+    await clickByText('.menu button', label);
+    return until(() => panel.evaluate(() => window.__copied), 3000);
+  };
+  await openRow('GetUser');
+  check('Copy query', (await copyVia('Copy query'))?.includes('query GetUser'));
+  check('Copy variables', JSON.parse((await copyVia('Copy variables')) ?? 'null')?.withPosts === true);
+  const qv = JSON.parse((await copyVia('Copy query + variables')) ?? 'null');
+  check('Copy query + variables', qv?.query.includes('GetUser') && qv?.variables.id === '2');
+  check('Copy response', (await copyVia('Copy response'))?.includes('"data"'));
+  check('Copy operation name', (await copyVia('Copy operation name')) === 'GetUser');
+  check('Copy URL', (await copyVia('Copy URL'))?.endsWith('/graphql'));
+  check('Copy as fetch()', (await copyVia('Copy as fetch()'))?.startsWith('await fetch("http'));
+  await search('');
 
   // ---- replay ----
   await openRow('CreateUser');
@@ -463,6 +567,68 @@ try {
   await panel.click('dialog[open] header .icon-btn');
   await sleep(200);
   check('settings dialog closes', !(await panel.$('dialog[open]')));
+  const toggleSetting = async (label) => {
+    await panel.click('button[aria-label="Settings"]');
+    await panel.waitForSelector('dialog[open]');
+    await panel.$$eval(
+      'dialog[open] label.setting',
+      (ls, l) =>
+        ls
+          .find((x) => x.textContent.startsWith(l))
+          ?.querySelector('input')
+          .click(),
+      label,
+    );
+    await sleep(200);
+    await panel.click('dialog[open] header .icon-btn');
+    await sleep(200);
+  };
+  await toggleSetting('Capture REST API calls');
+  await chip('REST');
+  const restN = await count();
+  await page.evaluate(() => window.demo.run('notGraphql'));
+  await sleep(1200);
+  check('with REST capture off, REST calls are not listed', (await count()) === restN);
+  await toggleSetting('Capture REST API calls');
+  await page.evaluate(() => window.demo.run('notGraphql'));
+  await until(async () => ((await count()) > restN ? 1 : 0), 4000);
+  check('turning REST capture back on lists them again', (await count()) === restN + 1);
+  await toggleSetting('Capture WebSocket connections');
+  await chip('WS');
+  const polls = await panel.evaluate(() => window.__getHAR);
+  await sleep(3000);
+  check(
+    'with WebSocket capture off, even the WS view does not poll',
+    (await panel.evaluate(() => window.__getHAR)) === polls,
+  );
+  await toggleSetting('Capture WebSocket connections');
+  await chip('REST + GQL');
+
+  // ---- recording, delete, multi-select ----
+  await panel.click('.btn.record');
+  await sleep(150);
+  check('the record button says Record when stopped', (await text('.btn.record')).trim() === 'Record');
+  const stopped = await count();
+  await page.evaluate(() => window.demo.run('query'));
+  await sleep(1200);
+  check('nothing is captured while stopped', (await count()) === stopped);
+  await panel.click('.btn.record');
+  await sleep(150);
+  await page.evaluate(() => window.demo.run('query'));
+  await until(async () => ((await count()) > stopped ? 1 : 0), 4000);
+  check('capture resumes after Record', (await count()) > stopped);
+  const n0 = await count();
+  const rowEls = await panel.$$('.list-body .row');
+  await rowEls[0].click();
+  await devtools.keyboard.down('Shift');
+  await rowEls[2].click();
+  await devtools.keyboard.up('Shift');
+  await sleep(150);
+  check('Shift+click selects a range of rows', (await panel.$$('.row.selected')).length === 3);
+  await panel.focus('.list-body');
+  await devtools.keyboard.press('Delete');
+  await sleep(300);
+  check('Delete removes the selected rows', (await count()) === n0 - 3, `${n0} -> ${await count()}`);
 
   // ---- navigation & performance ----
   await page.reload();

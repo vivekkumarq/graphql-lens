@@ -77,7 +77,9 @@ export default function CodeView({
           <button
             className="icon-btn"
             title="Search (Ctrl+F inside the editor)"
-            onClick={() => exec(openSearchPanel)}
+            aria-label="Search"
+            // not exec(): that refocuses the editor, pulling the cursor out of the search box
+            onClick={() => view.current && openSearchPanel(view.current)}
           >
             <Icon name="search" />
           </button>

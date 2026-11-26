@@ -49,10 +49,15 @@ export const responseContentType = (entry: HarEntryLike): string =>
 export const isWebSocketEntry = (entry: HarEntryLike): boolean =>
   entry._resourceType === 'websocket' || /^wss?:/i.test(entry.request.url);
 
+// Images, media segments and fonts fetched by script are files, not API calls (a video player alone
+// fetches hundreds of segments).
+const MEDIA = /^\s*(?:image|audio|video|font)\/|mpegurl|dash\+xml/i;
+
 /** A fetch/XHR call (Chrome tags them); HARs from other browsers lack the tag, so fall back to a JSON response. */
 export const isApiCall = (entry: HarEntryLike): boolean =>
   entry._resourceType
-    ? entry._resourceType === 'fetch' || entry._resourceType === 'xhr'
+    ? (entry._resourceType === 'fetch' || entry._resourceType === 'xhr') &&
+      !MEDIA.test(responseContentType(entry))
     : /json/i.test(responseContentType(entry));
 
 /** "/api/users/42" for display; the full URL stays in req.url. */

@@ -6,7 +6,7 @@ import { normalizeEntry } from '../src/network/normalizer';
 import { buildReplayScript, replayRequest, replayableHeaders } from '../src/replay/replay-request';
 import { filterRequests } from '../src/panel/utils/filter';
 import { sanitizeSettings, DEFAULT_SETTINGS } from '../src/storage/settings';
-import { RequestStore } from '../src/panel/store/requests-store';
+import { RequestStore, dropOldBodies } from '../src/panel/store/requests-store';
 import type { GraphQLRequest } from '../src/types/graphql';
 import { entry, post } from './helpers';
 
@@ -194,12 +194,13 @@ describe('filterRequests', () => {
     expect(ids({ type: 'operation' })).toEqual(['a', 'b', 'c', 'f', 'h']); // persisted (unknown type) too
     expect(ids({ type: 'subscription' })).toEqual(['d']);
     expect(ids({ type: 'rest' })).toEqual(['e']);
+    expect(ids({ type: 'all' })).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'h']); // sockets have their own view
     expect(ids({ type: 'ws' })).toEqual(['g']);
     expect(ids({ type: 'persisted' })).toEqual(['f']);
     expect(ids({ type: 'batch' })).toEqual(['h']);
-    expect(ids({ type: 'slow' })).toEqual(['h']); // an open socket is never "slow"
+    expect(ids({ type: 'slow' })).toEqual(['h']);
     expect(ids({ type: 'errors' })).toEqual(['c', 'd']);
-    expect(ids({ type: 'success' })).toEqual(['a', 'b', 'e', 'f', 'g', 'h']);
+    expect(ids({ type: 'success' })).toEqual(['a', 'b', 'e', 'f', 'h']);
     expect(ids({ status: '5xx' })).toEqual(['c']);
     expect(ids({ status: '4xx' })).toEqual(['d']);
   });
@@ -209,8 +210,9 @@ describe('filterRequests', () => {
     expect(ids({ text: 'VIVEK@' })).toEqual(['b']);
     expect(ids({ text: 'needle' })).toEqual(['a']);
     expect(ids({ text: 'shoe-42' })).toEqual(['e']); // request bodies
-    expect(ids({ text: 'ws-tick-77' })).toEqual(['g']); // WebSocket messages
-    expect(ids({ text: 'api.example.com' })).toHaveLength(8);
+    expect(ids({ text: 'ws-tick-77', type: 'ws' })).toEqual(['g']); // WebSocket messages, in the WS view
+    expect(ids({ text: 'ws-tick-77' })).toEqual([]);
+    expect(ids({ text: 'api.example.com' })).toHaveLength(7);
     expect(ids({ text: '(' })).toEqual([]); // regex characters are literal
   });
 });
@@ -240,5 +242,29 @@ describe('RequestStore', () => {
     store.navigated();
     expect(store.getSnapshot()).toHaveLength(0);
     expect(entry({}).request.method).toBe('GET');
+  });
+});
+
+describe('dropOldBodies', () => {
+  it('keeps the newest bodies within the budget and drops older ones, keeping their rows', () => {
+    const body = (id: string, n: number) =>
+      req(
+        { query: '{ a }' },
+        {
+          id,
+          response: {
+            state: 'loaded',
+            body: 'x'.repeat(n),
+            truncated: false,
+            summary: { kind: 'text', errorCount: 0, partCount: 1 },
+          },
+        },
+      );
+    const list = [body('old', 40), body('mid', 40), body('new', 40)];
+    const out = dropOldBodies(list, 100);
+    expect(out.map((r) => r.response.state)).toEqual(['skipped', 'loaded', 'loaded']);
+    expect(out.map((r) => r.id)).toEqual(['old', 'mid', 'new']);
+    expect(dropOldBodies(out, 100)).toBe(out); // nothing more to drop: same array, no re-render
+    expect(dropOldBodies([body('huge', 500)], 100)[0]!.response.state).toBe('loaded'); // newest always kept
   });
 });

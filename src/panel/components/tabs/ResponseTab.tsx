@@ -45,6 +45,10 @@ function ErrorList({ errors, req }: { errors: GraphQLErrorInfo[]; req: GraphQLRe
   );
 }
 
+// Formatting a big response is the slow part of opening it, so switching between Response and
+// Request + Response (and back) reuses the result. Keyed by the response object, freed with it.
+const views = new WeakMap<object, ResponseView>();
+
 export function ResponseTab({
   req,
   settings,
@@ -54,14 +58,18 @@ export function ResponseTab({
   settings: Settings;
   onRaw: () => void;
 }) {
-  const [view, setView] = useState<ResponseView | null>(null);
   const r = req.response;
+  const [view, setView] = useState<ResponseView | null>(() => views.get(r) ?? null);
   const body = r.state === 'loaded' ? r.body : null;
 
   useEffect(() => {
     if (body === null || r.state !== 'loaded' || r.truncated) return;
     let live = true;
-    void analyzeView(body, req.mimeType).then((v) => live && setView(v));
+    const cached = views.get(r);
+    void (cached ? Promise.resolve(cached) : analyzeView(body, req.mimeType)).then((v) => {
+      views.set(r, v);
+      if (live) setView(v);
+    });
     return () => {
       live = false;
     };
@@ -69,6 +77,7 @@ export function ResponseTab({
 
   if (r.state === 'pending') return <p className="muted pad">Loading response…</p>;
   if (r.state === 'failed') return <div className="banner bad">{r.message}</div>;
+  if (r.state === 'skipped') return <div className="banner info">{r.message}</div>;
   if (r.truncated)
     return (
       <>
@@ -130,6 +139,7 @@ export function RawTab({ req }: { req: GraphQLRequest }) {
   const r = req.response;
   if (r.state === 'pending') return <p className="muted pad">Loading response…</p>;
   if (r.state === 'failed') return <div className="banner bad">{r.message}</div>;
+  if (r.state === 'skipped') return <div className="banner info">{r.message}</div>;
   return (
     <div className="response">
       <Code value={r.body} language="text" label="Raw response" />

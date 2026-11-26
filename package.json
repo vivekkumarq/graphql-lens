@@ -1,6 +1,6 @@
 {
   "name": "graphql-lens",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "private": true,
   "description": "Inspect. Debug. Understand GraphQL traffic.",
   "license": "MIT",

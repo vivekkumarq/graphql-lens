@@ -1,11 +1,34 @@
-import type { GraphQLRequest } from '../../types/graphql';
+import type { GraphQLRequest, ResponseState } from '../../types/graphql';
 import type { CaptureSink } from '../../network/capture';
 
 const NOTIFY_MS = 50; // coalesce bursts (e.g. 500 requests on load) into a few renders
+export const BODY_BUDGET = 100 * 1048576; // response text kept in memory, newest first
+const DROPPED: ResponseState = {
+  state: 'skipped',
+  message:
+    'This response was dropped to keep memory low: GraphQL Lens keeps the newest 100 MB of responses. Open it in the Network panel.',
+};
+
+/** Keep bodies newest-first until the budget is spent; older requests keep their row but lose the body. */
+export function dropOldBodies(list: GraphQLRequest[], budget = BODY_BUDGET): GraphQLRequest[] {
+  let used = 0;
+  let out: GraphQLRequest[] | undefined;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const r = list[i]!;
+    if (r.response.state !== 'loaded') continue;
+    const first = used === 0; // the newest body always stays, whatever its size
+    used += r.response.body.length || 1;
+    if (first || used <= budget) continue;
+    out ??= list.slice();
+    out[i] = { ...r, response: DROPPED };
+  }
+  return out ?? list;
+}
 
 /**
- * Framework-free store for captured requests. Bounded by maxRequests (oldest dropped first)
- * so a long session can't grow memory without limit. React reads it via useSyncExternalStore.
+ * Framework-free store for captured requests. Bounded by maxRequests (oldest dropped first) and by
+ * BODY_BUDGET of response text, so a long session can't grow memory without limit. React reads it
+ * via useSyncExternalStore.
  */
 export class RequestStore implements CaptureSink {
   private requests: GraphQLRequest[] = [];
@@ -23,7 +46,9 @@ export class RequestStore implements CaptureSink {
   };
 
   private commit(next: GraphQLRequest[]) {
-    this.requests = next.length > this.maxRequests ? next.slice(next.length - this.maxRequests) : next;
+    this.requests = dropOldBodies(
+      next.length > this.maxRequests ? next.slice(next.length - this.maxRequests) : next,
+    );
     this.timer ??= setTimeout(() => {
       this.timer = undefined;
       for (const l of this.listeners) l();

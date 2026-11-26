@@ -93,7 +93,7 @@ export function SettingsDialog({
           <label className="setting setting-row">
             <span>
               Maximum response size (MB)
-              <small>Larger bodies are truncated and shown raw</small>
+              <small>Larger bodies are not loaded, so DevTools stays responsive</small>
             </span>
             <input
               type="number"
@@ -117,7 +117,7 @@ export function SettingsDialog({
           />
           <Toggle
             label="Capture WebSocket connections"
-            hint="Every socket with its messages, plus GraphQL subscriptions (graphql-ws, subscriptions-transport-ws)"
+            hint="Only while the WS view is open: every socket with its messages, plus GraphQL subscriptions (graphql-ws, subscriptions-transport-ws)"
             checked={settings.captureWebSockets}
             onChange={(v) => onChange({ captureWebSockets: v })}
           />

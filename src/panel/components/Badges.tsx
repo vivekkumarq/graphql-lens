@@ -47,3 +47,8 @@ export function StatusBadge({ req, compact = false }: { req: GraphQLRequest; com
     </span>
   );
 }
+
+/** HTTP method in its own colour (GET green, POST orange, PUT blue, PATCH purple, DELETE red). */
+export function MethodTag({ method }: { method: string }) {
+  return <span className={`method-tag m-${method.toLowerCase()}`}>{method}</span>;
+}

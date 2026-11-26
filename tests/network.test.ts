@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { normalizeEntry } from '../src/network/normalizer';
 import { websocketRequests, type WsTracker } from '../src/network/websocket';
 import { parseWebSocketMessages, type WsMessage } from '../src/graphql/subscription-parser';
-import { responseStateFor, startCapture } from '../src/network/capture';
+import { responseStateFor, skipReason, startCapture } from '../src/network/capture';
 import { entry, post } from './helpers';
 
 describe('normalizeEntry', () => {
@@ -198,7 +198,7 @@ describe('WebSocket HAR round-trip', () => {
 });
 
 describe('WebSocket polling', () => {
-  it('polls getHAR every 2 s while loading or while a socket is watched, every 15 s otherwise', () => {
+  it('never polls getHAR outside the WS view, and every 2 s inside it', () => {
     vi.useFakeTimers();
     let calls = 0;
     const events = { addListener() {}, removeListener() {} };
@@ -229,14 +229,41 @@ describe('WebSocket polling', () => {
       return calls;
     };
     try {
-      expect(during(20_000)).toBeGreaterThanOrEqual(9); // page load: about every 2 s
-      expect(during(60_000)).toBeLessThanOrEqual(4); // idle: about every 15 s
+      expect(during(60_000)).toBe(0); // REST + GQL only: getHAR (which stalls DevTools) is never called
       watching = true;
-      expect(during(20_000)).toBeGreaterThanOrEqual(9);
+      expect(during(20_000)).toBeGreaterThanOrEqual(9); // WS view open: about every 2 s
+      watching = false;
+      expect(during(20_000)).toBe(0);
     } finally {
       stop();
       vi.useRealTimers();
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('keeping DevTools light', () => {
+  const rest = (type: string) =>
+    normalizeEntry(
+      { ...entry({ url: 'https://x.test/file', responseType: type }), _resourceType: 'fetch' },
+      'r',
+      true,
+    );
+
+  it('does not list images, media segments or fonts fetched by script as REST calls', () => {
+    expect(rest('application/json')?.kind).toBe('rest');
+    for (const t of ['image/png', 'video/mp2t', 'audio/mpeg', 'font/woff2', 'application/vnd.apple.mpegurl'])
+      expect(rest(t)).toBeNull();
+  });
+
+  it('skips binary REST bodies and any body over the size limit, without fetching it', () => {
+    const r = rest('application/octet-stream')!;
+    expect(skipReason(r, 'application/octet-stream', 10, 1e6)).toMatch(/Binary response/);
+    expect(skipReason(r, 'application/json; charset=utf-8', 10, 1e6)).toBeUndefined();
+    expect(skipReason(r, 'text/plain', 10, 1e6)).toBeUndefined();
+    expect(skipReason(r, '', 10, 1e6)).toBeUndefined(); // unknown type: try it
+    expect(skipReason(r, 'application/json', 5e6, 1e6)).toMatch(/over the 1\.0 MB limit/);
+    const gql = normalizeEntry(post({ query: '{ a }' }), 'g')!;
+    expect(skipReason(gql, 'application/octet-stream', 10, 1e6)).toBeUndefined(); // GraphQL is always read
   });
 });

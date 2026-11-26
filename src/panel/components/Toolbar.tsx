@@ -3,12 +3,13 @@ import type { Filters, StatusFilter, TypeFilter } from '../utils/filter';
 import { Icon } from './Icon';
 
 const TYPES: { id: TypeFilter; label: string }[] = [
-  { id: 'all', label: 'REST + GQL + WS' },
+  { id: 'all', label: 'REST + GQL' },
   { id: 'operation', label: 'Queries & Mutations' },
   { id: 'rest', label: 'REST' },
-  { id: 'ws', label: 'WS' },
   { id: 'errors', label: 'Errors' },
   { id: 'success', label: 'Successful' },
+  // set apart: sockets are captured only while this is selected, so they never slow the rest down
+  { id: 'ws', label: 'WS' },
 ];
 const MORE: { id: TypeFilter; label: string }[] = [
   { id: 'subscription', label: 'Subscriptions' },
@@ -112,7 +113,12 @@ export function Toolbar({ searchRef, ...p }: Props) {
               key={t.id}
               role="radio"
               aria-checked={p.filters.type === t.id}
-              className={`chip ${p.filters.type === t.id ? 'on' : ''} ${t.id === 'errors' && p.errorCount ? 'has-errors' : ''}`}
+              className={`chip ${p.filters.type === t.id ? 'on' : ''} ${t.id === 'errors' && p.errorCount ? 'has-errors' : ''} ${t.id === 'ws' ? 'chip-ws' : ''}`}
+              title={
+                t.id === 'ws'
+                  ? 'WebSocket connections and their messages. Captured only while this is selected, so the rest stays fast.'
+                  : undefined
+              }
               onClick={() => set({ type: t.id })}
             >
               {t.label}

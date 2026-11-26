@@ -30,7 +30,12 @@ export const hasErrors = (r: GraphQLRequest): boolean =>
   (r.response.state === 'loaded' && r.response.summary.errorCount > 0);
 
 export const isSuccess = (r: GraphQLRequest): boolean =>
-  !hasErrors(r) && (statusClass(r.status) === '2xx' || r.status === 101) && r.response.state === 'loaded';
+  !hasErrors(r) &&
+  (statusClass(r.status) === '2xx' || r.status === 101) &&
+  (r.response.state === 'loaded' || r.response.state === 'skipped');
+
+/** Sockets (and GraphQL subscriptions over them) live in their own WS view, apart from REST + GQL. */
+export const isSocket = (r: GraphQLRequest): boolean => r.transport === 'websocket';
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -45,11 +50,27 @@ function matchesText(r: GraphQLRequest, re: RegExp): boolean {
   return r.response.state === 'loaded' && re.test(r.response.body);
 }
 
-/** Pure, so it's unit-tested and memoised by the list. */
+// Scanning bodies is the costly part of search, and it re-ran over every stored response each time a
+// new request arrived. Requests are immutable (a change replaces the object), so each answer is
+// remembered per search text and only new or changed requests are scanned.
+let cachedText = '';
+let cached = new WeakMap<GraphQLRequest, boolean>();
+function matches(r: GraphQLRequest, re: RegExp, text: string): boolean {
+  if (text !== cachedText) {
+    cachedText = text;
+    cached = new WeakMap();
+  }
+  let hit = cached.get(r);
+  if (hit === undefined) cached.set(r, (hit = matchesText(r, re)));
+  return hit;
+}
+
+/** Pure apart from the search cache above, so it's unit-tested and memoised by the list. */
 export function filterRequests(requests: GraphQLRequest[], f: Filters): GraphQLRequest[] {
   const text = f.text.trim();
   const re = text ? new RegExp(escapeRegExp(text), 'i') : null;
   return requests.filter((r) => {
+    if (isSocket(r) !== (f.type === 'ws')) return false;
     if (f.status !== 'all' && statusClass(r.status) !== f.status) return false;
     switch (f.type) {
       case 'errors':
@@ -66,9 +87,6 @@ export function filterRequests(requests: GraphQLRequest[], f: Filters): GraphQLR
       case 'operation': // queries and mutations, plus persisted ones whose type is unknown
         if (r.kind || r.operations.every((o) => o.operationType === 'subscription')) return false;
         break;
-      case 'ws': // sockets, and GraphQL subscriptions carried over them
-        if (r.transport !== 'websocket') return false;
-        break;
       case 'subscription':
         if (r.kind || !r.operations.some((o) => o.operationType === 'subscription')) return false;
         break;
@@ -78,9 +96,9 @@ export function filterRequests(requests: GraphQLRequest[], f: Filters): GraphQLR
       case 'batch':
         if (!r.isBatch) return false;
         break;
-      case 'slow': // a socket is open for as long as the page wants, so it is never "slow"
-        if (r.transport === 'websocket' || r.duration < SLOW_MS) return false;
+      case 'slow':
+        if (r.duration < SLOW_MS) return false;
     }
-    return !re || matchesText(r, re);
+    return !re || matches(r, re, text);
   });
 }

@@ -13,7 +13,7 @@ The extension itself is published **free** for everyone. Both stores take the **
 
 ## Package
 
-- File: `release/graphql-lens-1.2.1.zip` (manifest V3, about 230 kB)
+- File: `release/graphql-lens-1.3.0.zip` (manifest V3, about 230 kB)
 - Category: **Developer Tools**
 - Language: English
 
@@ -59,7 +59,7 @@ REST CALLS TOO
 • Can be switched off in Settings for a GraphQL-only list
 
 WEBSOCKETS
-• Every WebSocket connection gets a row (W badge) with an Event stream of all its messages
+• A separate WS view: every WebSocket connection gets a row (W badge) with an Event stream of all its messages, captured only while the view is open so REST and GraphQL stay fast
 • Sent and received messages with time and size; filter them and open any message as formatted JSON
 • GraphQL subscriptions over WebSocket are also split out per subscription
 
@@ -71,7 +71,9 @@ ACT ON IT
 
 FIND IT FAST
 • Search across operation names, queries, variables, request and response bodies, WebSocket messages and URLs
-• Filter by REST + GQL + WS, Queries & Mutations, REST, WS, Errors, Successful, plus Subscriptions, persisted, batched and slow requests, and HTTP status class
+• Filter by REST + GQL, Queries & Mutations, REST, Errors, Successful, plus Subscriptions, persisted, batched and slow requests, and HTTP status class
+• REST methods in colour: GET green, POST orange, PUT blue, PATCH purple, DELETE red
+• Search inside any query or response with a match count (3 of 12)
 • Keyboard shortcuts, record/pause, preserve log, light and dark themes
 
 FAST AND PRIVATE

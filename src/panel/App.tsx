@@ -11,7 +11,7 @@ import { RequestStore } from './store/requests-store';
 import { importHarEntries, startCapture } from '../network/capture';
 import { harEntries } from '../export/har';
 import { clearHistory, loadHistory, saveHistory } from '../storage/history';
-import { filterRequests, hasErrors, type Filters } from './utils/filter';
+import { filterRequests, hasErrors, isSocket, type Filters } from './utils/filter';
 import { useDebounced, useSettings, useTheme } from './hooks/useSettings';
 import { copyText } from './utils/clipboard';
 import { toast } from './utils/toast';
@@ -125,11 +125,21 @@ export function App() {
     () => filterRequests(requests, { text, type: filters.type, status: filters.status }),
     [requests, text, filters.type, filters.status],
   );
-  const active = useMemo(() => requests.find((r) => r.id === activeId), [requests, activeId]);
-  const errorCount = useMemo(() => requests.filter(hasErrors).length, [requests]);
+  // WebSockets live in their own WS view and are only captured while it is open.
+  const wsView = filters.type === 'ws';
+  // a request from the other view (a socket while on REST + GQL, or the reverse) is not shown
+  const active = useMemo(
+    () => requests.find((r) => r.id === activeId && isSocket(r) === wsView),
+    [requests, activeId, wsView],
+  );
+  const sectionSize = useMemo(
+    () => requests.reduce((n, r) => n + (isSocket(r) === wsView ? 1 : 0), 0),
+    [requests, wsView],
+  );
+  const errorCount = useMemo(() => requests.filter((r) => !isSocket(r) && hasErrors(r)).length, [requests]);
   useEffect(() => {
-    live.current.watching = active?.transport === 'websocket' || filters.type === 'ws';
-  }, [active, filters.type]);
+    live.current.watching = wsView;
+  }, [wsView]);
 
   const selectOnly = useCallback((id: string | null) => {
     setActiveId(id);
@@ -307,7 +317,7 @@ export function App() {
         onExport={() => setDialog('export')}
         onSettings={() => setDialog('settings')}
         shown={visible.length}
-        total={requests.length}
+        total={sectionSize}
         errorCount={errorCount}
       />
       <input
@@ -325,7 +335,8 @@ export function App() {
         <div className="list-pane">
           {visible.length === 0 ? (
             <EmptyState
-              filtered={filtered && requests.length > 0}
+              filtered={filtered && sectionSize > 0}
+              ws={wsView && !sectionSize ? (settings.captureWebSockets ? 'waiting' : 'off') : undefined}
               recording={recording}
               onReload={() => chrome.devtools.inspectedWindow.reload({})}
               onImport={() => fileRef.current?.click()}

@@ -2,17 +2,31 @@ import { Icon } from './Icon';
 
 export function EmptyState({
   filtered,
+  ws,
   recording,
   onReload,
   onImport,
   onResetFilters,
 }: {
   filtered: boolean;
+  ws?: 'waiting' | 'off'; // the WS view is open and has no sockets yet
   recording: boolean;
   onReload: () => void;
   onImport: () => void;
   onResetFilters: () => void;
 }) {
+  if (ws)
+    return (
+      <div className="empty">
+        <p className="empty-title">
+          {ws === 'off' ? 'WebSocket capture is turned off in Settings.' : 'No WebSocket connections yet.'}
+        </p>
+        <p className="muted">
+          WebSockets are captured only while this WS view is open, so REST and GraphQL stay fast. Sockets the
+          page has open appear here within a few seconds, and their messages refresh every 2 seconds.
+        </p>
+      </div>
+    );
   if (filtered)
     return (
       <div className="empty">

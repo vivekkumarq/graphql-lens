@@ -41,7 +41,14 @@ const browser = await puppeteer.launch({
   enableExtensions: [path.resolve(process.env.EXTENSION_DIR ?? 'dist')],
   devtools: true,
   defaultViewport: null,
-  args: ['--window-size=1600,1000', '--no-first-run', '--no-default-browser-check'],
+  args: [
+    '--window-size=1600,1000',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+    '--disable-background-timer-throttling',
+    '--no-first-run',
+    '--no-default-browser-check',
+  ],
 });
 let failures = 0;
 try {
@@ -90,40 +97,60 @@ try {
     for (const r of rows.slice(0, 8))
       console.log(`   [${r.badge}] ${r.name.split('\n').join(' | ').slice(0, 70)}  ${r.status} ${r.extra}`);
 
-    // Open up to 6 requests and render every tab that parses data.
+    // Open up to `max` requests of the current view and render every tab that parses data.
     const problems = [];
-    const n = Math.min(rows.length, 6);
-    for (let i = 0; i < n; i++) {
-      const all = await panel.$$('.row');
-      if (!all[i]) break;
-      await all[i].click();
-      await panel.waitForSelector('.details');
-      for (const label of [
-        'Query',
-        'Variables',
-        'Request',
-        'Request + Response',
-        'Response',
-        'Event stream',
-        'Headers',
-        'Timing',
-        'Raw',
-      ]) {
-        const idx = await panel.$$eval(
-          '.tabs button',
-          (b, l) => b.findIndex((x) => x.textContent?.startsWith(l)),
-          label,
-        );
-        if (idx < 0) continue; // REST rows have Request instead of Query/Variables
-        await (await panel.$$('.tabs button'))[idx].click();
-        await sleep(label === 'Response' ? 900 : 200);
-        const body = await panel.$eval('.tab-body', (e) => e.textContent ?? '');
-        if (body.includes('Unable to display this view'))
-          problems.push(`${rows[i].name.split('\n')[0]} → ${label}: ${body.slice(0, 160)}`);
-        if (label === 'Response' && body.includes('Formatting response…'))
-          problems.push(`${rows[i].name.split('\n')[0]} → response never rendered`);
+    const openAll = async (max) => {
+      const shown = await panel.$$eval('.row', (rs) =>
+        rs.map((r) => r.querySelector('.col-name')?.getAttribute('title') ?? ''),
+      );
+      const n = Math.min(shown.length, max);
+      for (let i = 0; i < n; i++) {
+        const all = await panel.$$('.row');
+        if (!all[i]) break;
+        await all[i].click();
+        await panel.waitForSelector('.details');
+        for (const label of [
+          'Query',
+          'Variables',
+          'Request',
+          'Request + Response',
+          'Response',
+          'Event stream',
+          'Headers',
+          'Timing',
+          'Raw',
+        ]) {
+          const idx = await panel.$$eval(
+            '.tabs button',
+            (b, l) => b.findIndex((x) => x.textContent?.startsWith(l)),
+            label,
+          );
+          if (idx < 0) continue; // REST rows have Request instead of Query/Variables
+          await (await panel.$$('.tabs button'))[idx].click();
+          await sleep(label === 'Response' ? 900 : 200);
+          const body = await panel.$eval('.tab-body', (e) => e.textContent ?? '');
+          if (body.includes('Unable to display this view'))
+            problems.push(`${shown[i].split('\n')[0]} → ${label}: ${body.slice(0, 160)}`);
+          if (label === 'Response' && body.includes('Formatting response…'))
+            problems.push(`${shown[i].split('\n')[0]} → response never rendered`);
+        }
       }
-    }
+      return n;
+    };
+    const chip = (label) =>
+      panel.$$eval(
+        '.chip',
+        (cs, l) => cs.find((c) => c.textContent.replace(/\d+$/, '') === l)?.click(),
+        label,
+      );
+    const n = await openAll(6);
+    // WebSockets have their own view and are captured only while it is open
+    await chip('WS');
+    await sleep(4000);
+    const sockets = await panel.$$eval('.row', (rs) => rs.length);
+    const nWs = await openAll(3);
+    if (sockets) console.log(`  WS view: ${sockets} socket row(s), ${nWs} opened in every tab`);
+    await chip('REST + GQL');
     const ok = rows.length > 0 && problems.length === 0 && panelErrors.length === 0;
     if (!ok) failures++;
     console.log(

@@ -2,7 +2,7 @@
 
 **Inspect. Debug. Understand GraphQL, REST & WebSocket traffic.**
 
-GraphQL Lens adds an API panel to Chrome and Edge DevTools. Every GraphQL query, mutation and subscription the page sends shows up as its own row, named after its operation, with the query, variables, response, errors, headers and timing one click away. Plain REST calls (fetch/XHR) are listed right next to them with an **R** badge, and every WebSocket connection with a **W** badge and an event stream of its messages, so one panel shows every API call the page makes. No more digging through a wall of identical `POST /graphql` rows in the Network panel.
+GraphQL Lens adds an API panel to Chrome and Edge DevTools. Every GraphQL query, mutation and subscription the page sends shows up as its own row, named after its operation, with the query, variables, response, errors, headers and timing one click away. Plain REST calls (fetch/XHR) are listed right next to them with an **R** badge, and WebSocket connections get their own **WS** view with an event stream of their messages, so one panel shows every API call the page makes. No more digging through a wall of identical `POST /graphql` rows in the Network panel.
 
 ![Query view with operation structure](store-assets/screenshots/1-query-structure.png)
 
@@ -14,12 +14,12 @@ GraphQL Lens adds an API panel to Chrome and Edge DevTools. Every GraphQL query,
 - **REST calls too**: every other fetch/XHR request is listed as **REST** (badge **R**) with its query parameters, request body, response, headers and timing. A JSON API that merely has a `query` field is REST, not GraphQL. Turn it off in ⚙ Settings → _Capture REST API calls_ for a GraphQL-only list.
 - **Batching**: one request with several operations is shown as a batch, each operation collapsible, with errors attributed to the right operation.
 - **Streaming**: GraphQL over **server-sent events**, **WebSocket** (`graphql-transport-ws` and the legacy `subscriptions-transport-ws`) and **`@defer` / `@stream`** multipart responses, shown as an event list (_Initial response_, _Deferred response #1_, …).
-- **WebSockets**: every socket (GraphQL or not) gets a row with an **Event stream** tab listing each sent ↑ and received ↓ message with its time and size. Filter messages, and click one to see it as formatted JSON (binary frames are shown as base64). GraphQL subscriptions on a socket also get their own **S** rows.
+- **WebSockets**: open the **WS** view and every socket (GraphQL or not) gets a row with an **Event stream** tab listing each sent ↑ and received ↓ message with its time and size. Filter messages, and click one to see it as formatted JSON (binary frames are shown as base64). GraphQL subscriptions on a socket also get their own **S** rows. Sockets are captured only while the WS view is open, so they never slow down REST and GraphQL.
 - Requests made before the panel was opened are picked up from DevTools' network log.
 
 **Inspect**
 
-- Query viewer with syntax highlighting, line numbers, folding, in-editor search (Ctrl+F) and line wrapping, using CodeMirror 6.
+- Query viewer with syntax highlighting, line numbers, folding, in-editor search and line wrapping, using CodeMirror 6. The 🔍 button (or Ctrl+F inside a viewer) puts the cursor straight in the search box, shows the match count (**3 of 12**), and the search bar stays in view while you scroll.
 - _Formatted_ (canonical reprint) or _As sent_ view of each query, with the **variables shown right under the query**.
 - **Request + Response** tab: what was sent and what came back, side by side, each column scrolling on its own (one above the other only when the pane is very narrow). REST calls show their query parameters and body there, boxed just like a GraphQL query and its variables.
 - Operation structure from the reference `graphql` parser: type, name, root fields (with aliases), depth, number of fields selected, variable definitions, fragments and directives.
@@ -38,7 +38,8 @@ GraphQL Lens adds an API panel to Chrome and Edge DevTools. Every GraphQL query,
 **Find**
 
 - Global search across operation names, queries, variables, request bodies, response bodies, WebSocket messages and URLs (debounced, case-insensitive).
-- Filters: **REST + GQL + WS** (everything) / **Queries & Mutations** (tell them apart by the **Q** and **M** badges) / REST / WS / Errors / Successful. The **More filters** dropdown adds Subscriptions, Persisted queries, Batched requests and Slow (over 1 s). Plus HTTP 2xx / 3xx / 4xx / 5xx.
+- Filters: **REST + GQL** (everything but sockets) / **Queries & Mutations** (tell them apart by the **Q** and **M** badges) / REST / Errors / Successful, and **WS**, a separate view for WebSockets. The **More filters** dropdown adds Subscriptions, Persisted queries, Batched requests and Slow (over 1 s). Plus HTTP 2xx / 3xx / 4xx / 5xx.
+- REST rows show their method in colour: **GET** green, **POST** orange, **PUT** blue, **PATCH** purple, **DELETE** red.
 - The **Stop** / **Record** button pauses and resumes capture (`Ctrl+E`).
 - Record/pause, preserve log across reloads, clear.
 
@@ -108,7 +109,7 @@ Click **Remove** on the GraphQL Lens card at `chrome://extensions` (or `edge://e
 3. Click the **GraphQL Lens** tab in the DevTools tab bar. If you don't see it, click **»** at the end of the tab bar; drag the tab to the left to keep it visible.
 4. **Reload the page** (F5). Browsers only record network traffic while DevTools is open, so requests sent before you opened DevTools can't be shown. Anything sent while DevTools is open is captured, even if you were on a different DevTools tab at the time.
 5. Use the page normally. Every GraphQL operation, REST call and WebSocket appears as a row:
-   - Badge **Q** query, **M** mutation, **S** subscription, **P** persisted query (only a hash was sent, so the type is unknown), **R** REST call (named after its path, method in the URL column), **W** WebSocket connection (**WS · N** = N messages so far).
+   - Badge **Q** query, **M** mutation, **S** subscription, **P** persisted query (only a hash was sent, so the type is unknown), **R** REST call (named after its path, with its method in colour), **W** WebSocket connection in the WS view (**WS · N** = N messages so far).
    - **+N** means a batch of N+1 operations in one HTTP request; **WS**, **SSE** and **defer** mark streamed responses.
    - Status shows `✓` success, `⚠` HTTP OK but with GraphQL errors, `⊗` HTTP error or network failure.
 6. Click a row to see its tabs: **Query** (with structure), **Variables**, **Response** (errors on top), **Raw**, **Headers** (credentials masked, eye icon to reveal), **Timing**, and **Replay**. REST calls show **Request** (query parameters and body) in place of Query and Variables. **Request + Response** shows both sides at once. WebSockets show **Event stream**, Headers and Timing.
@@ -116,16 +117,16 @@ Click **Remove** on the GraphQL Lens card at `chrome://extensions` (or `edge://e
 
 ### Troubleshooting
 
-| Problem                                     | Fix                                                                                                                                                                                                                                                                          |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No **GraphQL Lens** tab in DevTools         | Close and reopen DevTools after installing. Check **»** at the end of the tab bar. Make sure the extension is switched on at `chrome://extensions`.                                                                                                                          |
-| The panel is empty                          | Reload the page with DevTools open. Check that recording isn't paused (red ● in the toolbar), that no search text or filter is active (**REST + GQL + WS** selected, "More filters…" and "Any status"), and that the page really calls an API (look in the **Network** tab). |
-| My requests disappear when the page reloads | Tick **Preserve log** in the toolbar.                                                                                                                                                                                                                                        |
-| A local `file://` page isn't inspected      | At `chrome://extensions` → GraphQL Lens → **Details**, turn on **Allow access to file URLs**.                                                                                                                                                                                |
-| Replay fails with "Failed to fetch"         | The replay runs inside the page, so the page's CORS and Content-Security-Policy rules apply. The message explains which one probably blocked it.                                                                                                                             |
-| WebSocket subscription events show up late  | WebSocket messages are refreshed every 2 seconds while a socket is selected or the **WS** filter is on (and while the page loads), about every 15 seconds otherwise. Select the socket to see its messages live.                                                             |
-| A response says it was truncated            | Raise **Maximum response size** in ⚙ Settings (default 10 MB).                                                                                                                                                                                                               |
-| The panel is too narrow                     | Drag the divider between the list and the details, or dock DevTools to the bottom (⋮ menu → Dock side).                                                                                                                                                                      |
+| Problem                                     | Fix                                                                                                                                                                                                                                                                     |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No **GraphQL Lens** tab in DevTools         | Close and reopen DevTools after installing. Check **»** at the end of the tab bar. Make sure the extension is switched on at `chrome://extensions`.                                                                                                                     |
+| The panel is empty                          | Reload the page with DevTools open. Check that recording isn't paused (red ● in the toolbar), that no search text or filter is active (**REST + GQL** selected, "More filters…" and "Any status"), and that the page really calls an API (look in the **Network** tab). |
+| My requests disappear when the page reloads | Tick **Preserve log** in the toolbar.                                                                                                                                                                                                                                   |
+| A local `file://` page isn't inspected      | At `chrome://extensions` → GraphQL Lens → **Details**, turn on **Allow access to file URLs**.                                                                                                                                                                           |
+| Replay fails with "Failed to fetch"         | The replay runs inside the page, so the page's CORS and Content-Security-Policy rules apply. The message explains which one probably blocked it.                                                                                                                        |
+| WebSocket subscription events show up late  | WebSockets are captured only while the **WS** view is open; their messages refresh every 2 seconds there.                                                                                                                                                               |
+| A response says it was truncated            | Raise **Maximum response size** in ⚙ Settings (default 10 MB).                                                                                                                                                                                                          |
+| The panel is too narrow                     | Drag the divider between the list and the details, or dock DevTools to the bottom (⋮ menu → Dock side).                                                                                                                                                                 |
 
 ## Try it without a real API
 
@@ -141,7 +142,7 @@ For a real public API, `node scripts/e2e.mjs chrome --real` also queries the pub
 
 Every release is checked with two automated suites that run the extension in real browsers.
 
-- **`npm run e2e` / `npm run e2e:edge`**: 41 checks against the bundled demo app plus the public Countries API. They cover capture (including requests sent before the panel was opened), detection, every filter and search field, every tab, replay, copy, HAR export/import, settings, keyboard shortcuts, reload behaviour, and a 500-request burst.
+- **`npm run e2e` / `npm run e2e:edge`**: 81 checks against the bundled demo app plus the public Countries API. They cover capture (including requests sent before the panel was opened), detection, every filter and search field, every tab, replay, copy, HAR export/import, settings, keyboard shortcuts, reload behaviour, and a 500-request burst.
 - **`npm run sites`**: opens real websites that use GraphQL and renders every captured request in every tab:
 
 | Site                        | What it exercises                        | Chrome 156 | Edge 156 |
@@ -199,7 +200,7 @@ Key decisions:
 
 - **No background service worker and no host permissions.** Everything the panel needs comes from `chrome.devtools.*`. The only permission is `storage`, for settings.
 - **Replay runs in the inspected page** (`chrome.devtools.inspectedWindow.eval` + `fetch`). It behaves exactly like the page's own requests and never sidesteps CORS or CSP. A failure explains why (CORS, CSP `connect-src`, mixed content, network).
-- **WebSocket frames** are only exposed to extensions through `getHAR()`'s `_webSocketMessages`, so the panel polls it. `getHAR()` serialises the whole network log (several MB on a busy page) and stalls DevTools while it does, so it is called every 2 s only while a socket is on screen or the page is loading, every 15 s otherwise, and never more than ~10% of the time.
+- **WebSocket frames** are only exposed to extensions through `getHAR()`'s `_webSocketMessages`, so the panel polls it. `getHAR()` serialises DevTools' whole network log (several MB on a busy page, far more on a dev server serving a thousand modules) and freezes DevTools while it does, so it is only called while the WS view is open: every 2 s, and never more than ~10% of the time.
 - **Name and version have one home each.** The product name lives in `public/_locales/en/messages.json` (rename there). The version comes from `package.json` and is written into the manifest at build time.
 
 ## Limitations
@@ -207,9 +208,9 @@ Key decisions:
 - REST capture lists fetch/XHR calls only. Page loads, scripts, styles, images and fonts are left to the Network panel.
 - DevTools must be open for traffic to be recorded. This is a browser rule for every DevTools extension. Reload the page to capture its initial requests.
 - SSE and `@defer` responses appear when the stream finishes. Chrome gives extensions the body only once the request completes.
-- WebSocket messages update about every 2 seconds while the socket is selected (polling; every 15 seconds otherwise), and frames sent before DevTools opened are not available. The latest 2,000 messages per socket are kept.
+- WebSockets are captured only while the WS view is open, their messages update about every 2 seconds (polling), and frames sent before DevTools opened are not available. The latest 2,000 messages per socket are kept.
 - Replay can't resend WebSocket subscriptions or multipart file uploads with their original files. Headers that page scripts may not set (`Cookie`, `Origin`, `User-Agent`, `Sec-*`) are dropped; the browser adds its own.
-- Response bodies larger than the configured limit (10 MB by default) are truncated and shown raw.
+- Response bodies larger than the configured limit (10 MB by default) are not loaded, nor are binary REST bodies (files, protobuf); images, media and fonts fetched by script are not listed. Only the newest 100 MB of responses are kept in memory; older rows stay but lose their body.
 - "Formatted" queries are reprinted by the reference printer, which drops comments. Use _As sent_ to see the original.
 
 ## Privacy

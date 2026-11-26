@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0 (2026-11-27)
+
+- **No more hangs in big apps**: the WebSocket check asked DevTools for its whole network log, which on a dev server with a thousand modules is tens of MB, and DevTools froze while building it. WebSockets now have their own **WS** view (next to the filters) and are captured only while it is open; **REST + GQL** never touches that API.
+- Lighter: binary REST bodies and bodies over the size limit are no longer copied out of DevTools; images, media segments and fonts fetched by script are not listed; REST bodies are parsed only when you open them; only the newest 100 MB of responses are kept in memory.
+- Faster: search remembers its matches, so new traffic no longer rescans every stored response; each distinct GraphQL document is parsed and formatted once; a formatted response is reused when you switch tabs; plain-text views no longer scan for foldable blocks on every scroll.
+- Code search: the 🔍 button puts the cursor in the search box, the match count shows next to it (**3 of 12**), and the search bar stays in view while you scroll.
+- REST rows show their method in colour: GET green, POST orange, PUT blue, PATCH purple, DELETE red.
+- The details pane shows only requests of the view you are in (REST + GQL or WS).
+
 ## 1.2.1 (2026-11-05)
 
 - **Faster, no more periodic freezes**: the WebSocket check asked DevTools for the whole network log (about 6 MB on a busy page) every 2 seconds, stalling DevTools for up to 0.4 s each time. It now runs every 2 s only while a socket is selected, the **WS** filter is on or the page is loading, every 15 s otherwise, and never more than ~10% of the time.

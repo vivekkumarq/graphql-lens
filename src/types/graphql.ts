@@ -74,7 +74,9 @@ export interface ResponseSummary {
 export type ResponseState =
   | { state: 'pending' }
   | { state: 'loaded'; body: string; summary: ResponseSummary; truncated: boolean }
-  | { state: 'failed'; message: string };
+  | { state: 'failed'; message: string }
+  // deliberately not loaded (binary, over the size limit, or dropped to save memory): not an error
+  | { state: 'skipped'; message: string };
 
 export interface HarTimings {
   blocked?: number;
