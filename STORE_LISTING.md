@@ -13,7 +13,7 @@ The extension itself is published **free** for everyone. Both stores take the **
 
 ## Package
 
-- File: `release/graphql-lens-1.3.1.zip` (manifest V3, about 230 kB)
+- File: `release/graphql-lens-1.4.0.zip` (manifest V3, about 230 kB)
 - Category: **Developer Tools**
 - Language: English
 
@@ -65,9 +65,16 @@ WEBSOCKETS
 
 ACT ON IT
 • Edit & replay: change the query, variables or headers and resend from the page
-• Copy as cURL or fetch(), with credentials redacted unless you confirm
+• Copy as cURL, fetch(), Python (requests) or axios, with credentials redacted unless you confirm
 • Copy query, variables, query + variables together, response, request body, authorization token, URL or operation name
-• Export as HAR or GraphQL JSON; import HAR files from any browser or bug report
+• Export as HAR, GraphQL JSON or a Postman collection; import HAR files from any browser or bug report
+• Turn captured responses into test mocks for Playwright, MSW or Cypress in one click
+
+DEBUG FASTER
+• JWTs in request headers are decoded (subject, issuer, expiry), and an expired token is flagged: the usual cause of a 401
+• Identical calls fired within 2 seconds get a ×N badge, so duplicate fetches stand out
+• Operation stats: calls, errors, average, slowest and total time per operation
+• Hide noisy calls (analytics, polling) with a right-click
 
 FIND IT FAST
 • Search across operation names, queries, variables, request and response bodies, WebSocket messages and URLs
@@ -112,7 +119,7 @@ Show the GraphQL, REST and WebSocket API traffic a web page makes, and their res
 **Permission justification: storage**
 
 ```
-Saves the user's settings (theme, history limit, display options) locally, and, only if the user enables it, keeps captured requests in session storage (in memory, cleared when the browser quits) so they survive closing DevTools.
+Saves the user's settings (theme, history limit, display options, requests the user chose to hide) locally, and, only if the user enables it, keeps captured requests in session storage (in memory, cleared when the browser quits) so they survive closing DevTools.
 ```
 
 **Host permissions:** none requested.

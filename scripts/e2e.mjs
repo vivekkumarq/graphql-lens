@@ -484,6 +484,13 @@ try {
   check('Copy operation name', (await copyVia('Copy operation name')) === 'GetUser');
   check('Copy URL', (await copyVia('Copy URL'))?.endsWith('/graphql'));
   check('Copy as fetch()', (await copyVia('Copy as fetch()'))?.startsWith('await fetch("http'));
+  const py = (await copyVia('Copy as Python (requests)')) ?? '';
+  check(
+    'Copy as Python (requests), credentials redacted',
+    py.startsWith('import requests') && py.includes('.encode()') && !py.includes('demo-secret-token'),
+  );
+  const ax = (await copyVia('Copy as axios')) ?? '';
+  check('Copy as axios', ax.includes("import axios from 'axios'") && ax.includes('"data": {'));
   await search('');
 
   // ---- replay ----
@@ -503,6 +510,99 @@ try {
   await until(async () => (await count()) > before, 5000);
   check('the replayed request is captured too', (await count()) === before + 1);
   await shot('5-replay');
+
+  // ---- 1.4: JWT, repeated calls, hiding, stats ----
+  await page.evaluate(() => {
+    const b64 = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+    const token = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: 'user-42', exp: 1700000000 })}.c2ln`;
+    const send = () =>
+      fetch('/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify({ query: 'query TokenCheck { __typename }' }),
+      });
+    return Promise.all([send(), send(), send()]);
+  });
+  await search('TokenCheck');
+  await until(async () => ((await count()) === 3 ? 1 : 0), 5000);
+  const repeats = await panel.$$eval('.row .repeat', (r) => r.map((x) => x.textContent));
+  check('identical calls within 2 s get a ×N badge', repeats.join() === '×3,×3,×3', repeats.join());
+  await openRow('TokenCheck');
+  check(
+    'an expired JWT is flagged in the details',
+    (await text('.details .pill-bad')).includes('Expired token'),
+  );
+  await tab('Headers');
+  const jwtText = await text('.headers .jwt');
+  check(
+    'Headers tab decodes the JWT (subject, expiry)',
+    jwtText.includes('user-42') && jwtText.includes('Had expired'),
+    jwtText.slice(0, 90),
+  );
+  await search('');
+  await chip('REST + GQL');
+  const beforeHide = await count();
+  const searchRow = await until(async () => {
+    for (const row of await panel.$$('.row'))
+      if ((await row.$eval('.col-url', (e) => e.textContent)).includes('/api/search')) return row;
+  }, 3000);
+  await searchRow.click({ button: 'right' });
+  await panel.waitForSelector('.row-menu:popover-open', { timeout: 3000 });
+  await clickByText('.row-menu button', 'Hide requests like this');
+  await sleep(300);
+  check(
+    'right-click → Hide removes those requests from the list',
+    // the original /api/search call and its replay
+    (await count()) === beforeHide - 2 &&
+      (await text('.link-btn')) === '2 hidden' &&
+      !(await text('.list-body')).includes('/api/search'),
+    `${beforeHide} -> ${await count()}`,
+  );
+  check(
+    'hidden endpoints are saved in settings',
+    (await panel.evaluate(() => chrome.storage.local.get('settings').then((s) => s.settings.hidden))).some(
+      (h) => h.includes('/api/search'),
+    ),
+  );
+  await panel.click('.link-btn');
+  await panel.waitForSelector('dialog[open] .hidden-list');
+  await clickByText('dialog[open] .hidden-list button', 'Show again');
+  await sleep(200);
+  await panel.click('dialog[open] header .icon-btn');
+  await sleep(200);
+  check('Show again brings them back', (await count()) === beforeHide && !(await panel.$('.link-btn')));
+
+  await panel.click('button[aria-label="Operation stats"]');
+  await panel.waitForSelector('dialog[open] .stats-table');
+  const statRows = await panel.$$eval('dialog[open] .stats-table tbody tr', (rs) =>
+    rs.map((r) => [...r.children].map((c) => c.textContent.trim())),
+  );
+  const tc = statRows.find((r) => r[0].endsWith('TokenCheck'));
+  check(
+    'Stats lists every operation with its calls',
+    statRows.length >= 15 && tc?.[1] === '3',
+    `${statRows.length} rows`,
+  );
+  await clickByText('dialog[open] .stats-table thead button', 'Calls');
+  await sleep(150);
+  const calls = await panel.$$eval('dialog[open] .stats-table tbody tr td:nth-of-type(1)', (c) =>
+    c.map((x) => Number(x.textContent)),
+  );
+  check(
+    'Stats sort by a column',
+    calls.every((v, i) => i === 0 || calls[i - 1] >= v),
+    calls.slice(0, 5).join(),
+  );
+  await panel.$$eval('dialog[open] .stats-name', (b) =>
+    b.find((x) => x.textContent.endsWith('TokenCheck')).click(),
+  );
+  await sleep(400);
+  check(
+    'clicking an operation in Stats lists its calls',
+    !(await panel.$('dialog[open]')) && (await count()) === 3,
+    `${await count()}`,
+  );
+  await search('');
 
   // ---- keyboard ----
   await panel.click('.list-body');
@@ -564,6 +664,41 @@ try {
     }, 8000);
     if (imported < 21) console.log('    toasts during import:', [...seen], 'harbytes', harText.length);
     check('HAR import restores the requests', imported >= 21, `${imported} ${await text('.toasts')}`);
+  }
+  const exportAs = async (label, ext) => {
+    const seen = new Set(fs.readdirSync(downloadDir));
+    await panel.click('button[aria-label="Export"]');
+    await panel.waitForSelector('dialog[open]');
+    await (await panel.$$('dialog[open] input[name="scope"]')).at(-1).click();
+    await clickByText('dialog[open] label.setting', label);
+    await panel.click('dialog[open] footer .btn.primary');
+    const file = await until(
+      async () => fs.readdirSync(downloadDir).find((f) => !seen.has(f) && f.endsWith(ext)),
+      8000,
+    );
+    if (file && process.env.MOCKS_OUT)
+      fs.copyFileSync(path.join(downloadDir, file), path.join(process.env.MOCKS_OUT, file));
+    return file ? fs.readFileSync(path.join(downloadDir, file), 'utf8') : '';
+  };
+  const postman = JSON.parse((await exportAs('Postman collection', '.postman_collection.json')) || '{}');
+  check(
+    'Postman collection export (GraphQL body mode, credentials redacted)',
+    postman.item?.length >= 20 &&
+      postman.item.some((i) => i.request.body?.mode === 'graphql') &&
+      !JSON.stringify(postman).includes('demo-secret-token'),
+    `${postman.item?.length} items`,
+  );
+  for (const [label, marker] of [
+    ['Playwright mocks', 'page.route('],
+    ['MSW handlers', "from 'msw'"],
+    ['Cypress intercepts', 'cy.intercept('],
+  ]) {
+    const code = await exportAs(label, '.js');
+    check(
+      `${label} export`,
+      code.includes(marker) && code.includes('function findMock'),
+      `${code.length} bytes`,
+    );
   }
 
   // ---- settings ----

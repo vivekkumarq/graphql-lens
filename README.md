@@ -31,8 +31,13 @@ GraphQL Lens adds an API panel to Chrome and Edge DevTools. Every GraphQL query,
 **Act**
 
 - **Edit & replay**: change the query, variables or headers and resend from inside the page, so its own cookies, CORS and CSP rules apply.
-- **Copy** query, variables, **query + variables** together (as a GraphQL request body), response, request body, **authorization token** (the `Authorization` value without `Bearer`), URL, operation name, **cURL** or **`fetch()`**. Credentials are redacted unless you explicitly confirm.
-- **Export** one request, a multi-selection, the filtered list or everything as **HAR 1.2** or readable **GraphQL JSON**, with credentials redacted by default.
+- **Copy** query, variables, **query + variables** together (as a GraphQL request body), response, request body, **authorization token** (the `Authorization` value without `Bearer`), URL, operation name, **cURL**, **`fetch()`**, **Python (requests)** or **axios**. Credentials are redacted unless you explicitly confirm.
+- **Export** one request, a multi-selection, the filtered list or everything as **HAR 1.2**, readable **GraphQL JSON** or a **Postman collection**, with credentials redacted by default.
+- **Test mocks**: export captured responses as a ready-made **Playwright** (`page.route`), **MSW 2** or **Cypress** (`cy.intercept`) module. GraphQL calls are matched by operation name (same variables preferred), REST calls by method and URL; anything else goes to the network.
+- **JWT decoding**: tokens in request headers are decoded in the Headers tab (subject, issuer, expiry), and a token that had already expired when the request was sent is flagged at the top of the details.
+- **Repeated calls**: identical requests sent within 2 s of each other get a **×N** badge.
+- **Hide noisy requests**: right-click a row → **Hide requests like this** (REST by method and path, with ids grouped as `:id`; GraphQL by operation name). Show them again in Settings.
+- **Operation stats**: calls, errors, average / slowest / total time and size per operation, sortable; click one to list its calls.
 - **Import** any HAR file (from Chrome, Edge, Firefox or a bug report) and inspect its GraphQL and REST traffic offline.
 
 **Find**
@@ -53,7 +58,7 @@ GraphQL Lens adds an API panel to Chrome and Edge DevTools. Every GraphQL query,
 **Comfortable**
 
 - Light, dark, or follow DevTools/system.
-- Keyboard: `/` or `Ctrl+F` search · `Esc` clear search / close details · `↑ ↓ PgUp PgDn Home End` move · `Ctrl/⌘+click` and `Shift+click` multi-select · `Delete` remove · `Ctrl/⌘+C` copy query (URL for REST and WebSocket rows) · `Ctrl+E` record/pause.
+- Keyboard: `/` or `Ctrl+F` search · `Esc` clear search / close details · `↑ ↓ PgUp PgDn Home End` move · `Ctrl/⌘+click` and `Shift+click` multi-select · `Delete` remove · `Ctrl/⌘+C` copy query (URL for REST and WebSocket rows) · `Ctrl+E` record/pause · right-click or `Shift+F10` row menu.
 - Resizable split view that adapts to narrow DevTools windows.
 
 | Errors                                                    | Request + Response                                                       | WebSocket event stream                                                 | Replay                                           |
@@ -142,7 +147,7 @@ For a real public API, `node scripts/e2e.mjs chrome --real` also queries the pub
 
 Every release is checked with two automated suites that run the extension in real browsers.
 
-- **`npm run e2e` / `npm run e2e:edge`**: 81 checks against the bundled demo app plus the public Countries API. They cover capture (including requests sent before the panel was opened), detection, every filter and search field, every tab, replay, copy, HAR export/import, settings, keyboard shortcuts, reload behaviour, and a 500-request burst.
+- **`npm run e2e` / `npm run e2e:edge`**: 97 checks against the bundled demo app plus the public Countries API. They cover capture (including requests sent before the panel was opened), detection, every filter and search field, every tab, replay, copy, JWT decoding, repeated-call badges, hiding, stats, HAR / Postman / mock exports, HAR import, settings, keyboard shortcuts, reload behaviour, and a 500-request burst.
 - **`npm run sites`**: opens real websites that use GraphQL and renders every captured request in every tab:
 
 | Site                        | What it exercises                        | Chrome 156 | Edge 156 |

@@ -1482,3 +1482,129 @@ kbd {
 .details-url .method-tag {
   margin-right: 2px;
 }
+
+/* ---------- 1.4: repeats, row menu, hidden, JWT, stats ---------- */
+.repeat {
+  flex: none;
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-weight: 700;
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+/* the row menu opens at the pointer, not at the Copy button */
+.menu.row-menu {
+  position-anchor: auto;
+  right: auto;
+  bottom: auto;
+  margin: 0;
+}
+.pill.pill-bad {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+.link-btn {
+  border: 0;
+  background: none;
+  padding: 0 4px;
+  color: var(--accent);
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: underline;
+}
+.jwt-exp {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+.jwt-exp.tone-good {
+  color: var(--good);
+}
+.jwt-exp.tone-warn {
+  color: var(--warn);
+}
+.jwt-exp.tone-bad,
+.stats-table .tone-bad {
+  color: var(--bad);
+}
+.jwt summary {
+  cursor: pointer;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.jwt-claims {
+  margin: 6px 0 0;
+  padding: 8px;
+  border-radius: 4px;
+  background: var(--bg-2);
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 240px;
+  overflow: auto;
+}
+.hidden-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+}
+.hidden-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+.hidden-list .mono {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.stats-wrap {
+  overflow-x: auto;
+}
+.stats-table th,
+.stats-table td {
+  white-space: nowrap;
+  word-break: normal;
+}
+.stats-table th.num,
+.stats-table td.num {
+  text-align: right;
+}
+.stats-table tbody th {
+  width: auto;
+  max-width: 340px;
+}
+.stats-table thead button,
+.stats-name {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.stats-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  color: var(--fg);
+  text-align: left;
+}
+.stats-name span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stats-name:hover span:last-child {
+  text-decoration: underline;
+}

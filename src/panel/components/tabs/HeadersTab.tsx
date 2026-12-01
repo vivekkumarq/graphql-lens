@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { GraphQLRequest, Header } from '../../../types/graphql';
 import type { Settings } from '../../../storage/settings';
 import { isSensitiveHeader } from '../../../network/headers';
+import { claimTime, expiredAt, headerJwts, span, type HeaderJwt } from '../../../network/jwt';
+import { prettyJSON } from '../../../graphql/formatter';
 import { Icon } from '../Icon';
 import { CopyButton } from '../CopyButton';
 
@@ -63,8 +65,71 @@ function HeaderTable({ title, headers, reveal }: { title: string; headers: Heade
   );
 }
 
+const when = (ms: number) => new Date(ms).toLocaleString();
+
+/** The claims of a JWT sent with the request: who it is for and whether it had expired. */
+function JwtSection({ jwt, sentAt }: { jwt: HeaderJwt; sentAt: number }) {
+  const exp = claimTime(jwt.claims, 'exp');
+  const iat = claimTime(jwt.claims, 'iat');
+  const [now] = useState(Date.now); // when the tab was opened
+  const rows: [string, string][] = [];
+  const text = (k: string) => {
+    const v = jwt.claims[k];
+    return v === undefined ? undefined : typeof v === 'string' ? v : JSON.stringify(v);
+  };
+  for (const [k, label] of [
+    ['sub', 'Subject'],
+    ['email', 'Email'],
+    ['name', 'Name'],
+    ['iss', 'Issuer'],
+    ['aud', 'Audience'],
+    ['scope', 'Scope'],
+    ['roles', 'Roles'],
+  ] as const) {
+    const v = text(k);
+    if (v) rows.push([label, v]);
+  }
+  if (iat !== undefined) rows.push(['Issued', `${when(iat)} (${span(now - iat)} ago)`]);
+  if (jwt.alg) rows.push(['Algorithm', jwt.alg]);
+  const expired = expiredAt(jwt, sentAt);
+  return (
+    <section className="kv jwt">
+      <h3>
+        JSON Web Token <span className="muted">in {jwt.header}</span>
+        <span className="spacer" />
+        <CopyButton label="Copy decoded claims" text={() => prettyJSON(jwt.claims)} />
+      </h3>
+      {exp !== undefined && (
+        <p className={`jwt-exp ${expired ? 'tone-bad' : exp <= now ? 'tone-warn' : 'tone-good'}`}>
+          <Icon name={expired ? 'error' : exp <= now ? 'alert' : 'check'} size={12} />{' '}
+          {expired
+            ? `Had expired ${span(sentAt - exp)} before this request was sent (${when(exp)})`
+            : exp <= now
+              ? `Valid when sent; expired ${span(now - exp)} ago (${when(exp)})`
+              : `Expires in ${span(exp - now)} (${when(exp)})`}
+        </p>
+      )}
+      <table className="kv-table">
+        <tbody>
+          {rows.map(([k, v]) => (
+            <tr key={k}>
+              <th scope="row">{k}</th>
+              <td className="mono">{v}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <details>
+        <summary>All claims</summary>
+        <pre className="mono jwt-claims">{prettyJSON(jwt.claims)}</pre>
+      </details>
+    </section>
+  );
+}
+
 export function HeadersTab({ req, settings }: { req: GraphQLRequest; settings: Settings }) {
   const reveal = settings.showSensitiveHeaders;
+  const jwts = useMemo(() => headerJwts(req.requestHeaders), [req.requestHeaders]);
   const general: Header[] = [
     { name: 'Request URL', value: req.url },
     { name: 'Request method', value: req.method },
@@ -94,6 +159,9 @@ export function HeadersTab({ req, settings }: { req: GraphQLRequest; settings: S
           </tbody>
         </table>
       </section>
+      {jwts.map((j) => (
+        <JwtSection key={j.header} jwt={j} sentAt={req.timestamp} />
+      ))}
       <HeaderTable title="Request headers" headers={req.requestHeaders} reveal={reveal} />
       <HeaderTable title="Response headers" headers={req.responseHeaders} reveal={reveal} />
     </div>

@@ -10,6 +10,7 @@ import {
 import type { GraphQLRequest } from '../../types/graphql';
 import { MethodTag, StatusBadge, TypeBadge } from './Badges';
 import { formatBytes, formatDuration, formatTime, shortUrl } from '../utils/format';
+import { REPEAT_MS } from '../utils/insights';
 
 const ROW = 28; // fixed row height keeps virtualization trivial
 const OVERSCAN = 10;
@@ -21,6 +22,8 @@ interface Props {
   onSelect: (id: string, e: { shift: boolean; toggle: boolean }) => void;
   onMove: (delta: number | 'start' | 'end') => void;
   onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => void;
+  repeats: Map<string, number>; // run size of identical requests sent within REPEAT_MS of each other
+  onMenu: (id: string, x: number, y: number) => void;
 }
 
 const Row = memo(function Row({
@@ -28,13 +31,17 @@ const Row = memo(function Row({
   index,
   active,
   selected,
+  repeat,
   onClick,
+  onMenu,
 }: {
   req: GraphQLRequest;
   index: number;
   active: boolean;
   selected: boolean;
+  repeat?: number;
   onClick: (id: string, e: MouseEvent) => void;
+  onMenu: (id: string, x: number, y: number) => void;
 }) {
   const op = req.operations[0];
   const transport = req.transport !== 'http' ? req.transport : null;
@@ -46,6 +53,10 @@ const Row = memo(function Row({
       className={`row ${active ? 'active' : ''} ${selected ? 'selected' : ''}`}
       style={{ transform: `translateY(${index * ROW}px)` }}
       onMouseDown={(e) => onClick(req.id, e)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onMenu(req.id, e.clientX, e.clientY);
+      }}
     >
       <span role="gridcell" className="col-name" title={req.operations.map((o) => o.name).join('\n')}>
         <TypeBadge type={op?.operationType} persisted={!!op?.persistedQueryHash} kind={req.kind} />
@@ -54,6 +65,14 @@ const Row = memo(function Row({
         {req.isBatch && (
           <span className="batch" title="Batched request">
             +{req.operations.length - 1}
+          </span>
+        )}
+        {repeat && (
+          <span
+            className="repeat"
+            title={`Sent ${repeat} times within ${REPEAT_MS / 1000} s of each other with the same URL and body: possibly a duplicate fetch`}
+          >
+            ×{repeat}
           </span>
         )}
         {transport && (
@@ -89,7 +108,16 @@ const Row = memo(function Row({
 });
 
 /** Virtualized: only visible rows are in the DOM, so 5000 requests scroll as smoothly as 5. */
-export function RequestList({ requests, activeId, selected, onSelect, onMove, onKeyDown }: Props) {
+export function RequestList({
+  requests,
+  activeId,
+  selected,
+  onSelect,
+  onMove,
+  onKeyDown,
+  repeats,
+  onMenu,
+}: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(400);
@@ -158,6 +186,11 @@ export function RequestList({ requests, activeId, selected, onSelect, onMove, on
           if (m !== undefined) {
             e.preventDefault();
             onMove(m);
+          } else if ((e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) && activeId) {
+            // keyboard access to the row menu, opened at the active row
+            e.preventDefault();
+            const row = document.getElementById(`row-${activeId}`)?.getBoundingClientRect();
+            if (row) onMenu(activeId, row.left + 24, row.bottom);
           } else onKeyDown(e);
         }}
       >
@@ -169,7 +202,9 @@ export function RequestList({ requests, activeId, selected, onSelect, onMove, on
               index={first + i}
               active={r.id === activeId}
               selected={selected.has(r.id)}
+              repeat={repeats.get(r.id)}
               onClick={click}
+              onMenu={onMenu}
             />
           ))}
         </div>

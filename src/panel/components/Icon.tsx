@@ -60,6 +60,7 @@ const PATHS = {
   reload: <path d="M13 8a5 5 0 11-1.5-3.6M13 2.5v3h-3" />,
   link: <path d="M7 9a3 3 0 004.2 0l2-2A3 3 0 009 2.8l-1 1M9 7a3 3 0 00-4.2 0l-2 2A3 3 0 007 13.2l1-1" />,
   trash: <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 9h6l.5-9" />,
+  chart: <path d="M2.5 13.5h11M4.5 11V7.5M8 11V3.5M11.5 11V6" />,
   more: (
     <>
       <circle cx="3.5" cy="8" r="1" fill="currentColor" />

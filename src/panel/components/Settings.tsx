@@ -10,6 +10,7 @@ const SHORTCUTS: [string, string][] = [
   ['Delete', 'Remove the selected requests'],
   ['Ctrl/⌘ + C', 'Copy the selected query, or a REST call’s URL (when no text is selected)'],
   ['Ctrl+E', 'Start / stop recording'],
+  ['Right-click, or Shift+F10', 'Row menu: hide requests like this one, copy URL'],
   ['Ctrl+F inside a code view', 'Search within that query or response'],
 ];
 
@@ -135,6 +136,35 @@ export function SettingsDialog({
             checked={settings.persistRequests}
             onChange={(v) => onChange({ persistRequests: v })}
           />
+
+          <h3>Hidden requests</h3>
+          {settings.hidden.length === 0 ? (
+            <p className="muted small">
+              None. Right-click a request and choose <b>Hide requests like this</b> to keep noisy calls
+              (analytics, polling) out of the list.
+            </p>
+          ) : (
+            <>
+              <ul className="hidden-list">
+                {settings.hidden.map((h) => (
+                  <li key={h}>
+                    <span className="mono" title={h}>
+                      {h}
+                    </span>
+                    <button
+                      className="btn"
+                      onClick={() => onChange({ hidden: settings.hidden.filter((x) => x !== h) })}
+                    >
+                      Show again
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button className="btn" onClick={() => onChange({ hidden: [] })}>
+                Show all {settings.hidden.length}
+              </button>
+            </>
+          )}
         </section>
         <section>
           <h3>Keyboard shortcuts</h3>

@@ -12,6 +12,8 @@ import { importHarEntries, startCapture } from '../network/capture';
 import { harEntries } from '../export/har';
 import { clearHistory, loadHistory, saveHistory } from '../storage/history';
 import { filterRequests, hasErrors, isSocket, type Filters } from './utils/filter';
+import { endpointOf } from './utils/endpoint';
+import { findRepeats } from './utils/insights';
 import { useDebounced, useSettings, useTheme } from './hooks/useSettings';
 import { copyText } from './utils/clipboard';
 import { toast } from './utils/toast';
@@ -21,6 +23,7 @@ import { RequestDetails, type TabId } from './components/RequestDetails';
 import { EmptyState } from './components/EmptyState';
 import { SettingsDialog } from './components/Settings';
 import { ExportDialog } from './components/ExportDialog';
+import { StatsDialog } from './components/StatsDialog';
 import { Dialog } from './components/Dialog';
 import { Toasts } from './components/Toasts';
 
@@ -52,7 +55,9 @@ export function App() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
   const [tab, setTab] = useState<TabId>('query');
-  const [dialog, setDialog] = useState<'settings' | 'export' | null>(null);
+  const [dialog, setDialog] = useState<'settings' | 'export' | 'stats' | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number; n: number } | null>(null);
+  const rowMenuRef = useRef<HTMLDivElement>(null);
   const [confirmState, setConfirmState] = useState<{ message: string; resolve: (v: boolean) => void } | null>(
     null,
   );
@@ -121,9 +126,10 @@ export function App() {
     return () => clearTimeout(timer);
   }, [settings.persistRequests]);
 
+  const hidden = useMemo(() => new Set(settings.hidden), [settings.hidden]);
   const visible = useMemo(
-    () => filterRequests(requests, { text, type: filters.type, status: filters.status }),
-    [requests, text, filters.type, filters.status],
+    () => filterRequests(requests, { text, type: filters.type, status: filters.status, hidden }),
+    [requests, text, filters.type, filters.status, hidden],
   );
   // WebSockets live in their own WS view and are only captured while it is open.
   const wsView = filters.type === 'ws';
@@ -132,8 +138,19 @@ export function App() {
     () => requests.find((r) => r.id === activeId && isSocket(r) === wsView),
     [requests, activeId, wsView],
   );
-  const sectionSize = useMemo(
-    () => requests.reduce((n, r) => n + (isSocket(r) === wsView ? 1 : 0), 0),
+  const [sectionSize, hiddenCount] = useMemo(() => {
+    let size = 0;
+    let hid = 0;
+    for (const r of requests)
+      if (isSocket(r) === wsView) {
+        size++;
+        if (hidden.size && hidden.has(endpointOf(r).key)) hid++;
+      }
+    return [size, hid];
+  }, [requests, wsView, hidden]);
+  // identical requests fired within 2 s of each other (likely duplicate fetches), shown as ×N
+  const repeats = useMemo(
+    () => (wsView ? new Map<string, number>() : findRepeats(requests)),
     [requests, wsView],
   );
   const errorCount = useMemo(() => requests.filter((r) => !isSocket(r) && hasErrors(r)).length, [requests]);
@@ -193,6 +210,35 @@ export function App() {
   // stable, so the memoised details pane skips re-rendering when other requests arrive
   const closeDetails = useCallback(() => selectOnly(null), [selectOnly]);
   const openExport = useCallback(() => setDialog('export'), []);
+  const hideLike = useCallback(
+    (r: (typeof requests)[number]) => {
+      const { key } = endpointOf(r);
+      update({ hidden: [...settings.hidden.filter((h) => h !== key), key] });
+      if (r.id === activeId) selectOnly(null);
+      toast(`Hidden: ${key}. Show it again in Settings.`);
+    },
+    [settings.hidden, update, activeId, selectOnly],
+  );
+  // kept inside the window; n gives every opening its own element, so the previous menu's late
+  // "closed" toggle event cannot close the new one
+  const openRowMenu = useCallback(
+    (id: string, x: number, y: number) =>
+      setRowMenu({
+        id,
+        x: Math.max(0, Math.min(x, innerWidth - 250)),
+        y: Math.max(0, Math.min(y, innerHeight - 80)),
+        n: performance.now(),
+      }),
+    [],
+  );
+  useEffect(() => {
+    try {
+      if (rowMenu) rowMenuRef.current?.showPopover();
+    } catch {
+      /* already open */
+    }
+  }, [rowMenu]);
+  const menuReq = rowMenu ? requests.find((r) => r.id === rowMenu.id) : undefined;
 
   const clearAll = useCallback(() => {
     store.clear();
@@ -300,7 +346,8 @@ export function App() {
     e.currentTarget.addEventListener('pointerup', up);
   };
 
-  const filtered = filters.text !== '' || filters.type !== 'all' || filters.status !== 'all';
+  const filtered =
+    filters.text !== '' || filters.type !== 'all' || filters.status !== 'all' || hiddenCount > 0;
 
   return (
     <div className="app">
@@ -316,9 +363,11 @@ export function App() {
         onImport={() => fileRef.current?.click()}
         onExport={() => setDialog('export')}
         onSettings={() => setDialog('settings')}
+        onStats={() => setDialog('stats')}
         shown={visible.length}
         total={sectionSize}
         errorCount={errorCount}
+        hiddenCount={hiddenCount}
       />
       <input
         ref={fileRef}
@@ -350,6 +399,8 @@ export function App() {
               onSelect={onSelect}
               onMove={onMove}
               onKeyDown={onListKey}
+              repeats={repeats}
+              onMenu={openRowMenu}
             />
           )}
         </div>
@@ -370,6 +421,7 @@ export function App() {
               onClose={closeDetails}
               confirm={confirm}
               onExport={openExport}
+              onHide={hideLike}
             />
           </>
         )}
@@ -389,6 +441,50 @@ export function App() {
           visible={visible}
           all={requests}
         />
+      )}
+      {dialog === 'stats' && (
+        <StatsDialog
+          requests={visible}
+          onClose={() => setDialog(null)}
+          onPick={(q) => {
+            setDialog(null);
+            setFilters((f) => ({ ...f, text: q }));
+          }}
+        />
+      )}
+      {rowMenu && menuReq && (
+        <div
+          key={rowMenu.n}
+          className="menu row-menu"
+          popover="auto"
+          role="menu"
+          ref={rowMenuRef}
+          style={{ left: rowMenu.x, top: rowMenu.y }}
+          onToggle={(e) => {
+            if ((e as unknown as ToggleEvent).newState === 'closed' && e.currentTarget.isConnected)
+              setRowMenu(null);
+          }}
+        >
+          <button
+            role="menuitem"
+            title={endpointOf(menuReq).key}
+            onClick={() => {
+              rowMenuRef.current?.hidePopover();
+              hideLike(menuReq);
+            }}
+          >
+            Hide requests like this
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => {
+              rowMenuRef.current?.hidePopover();
+              void copyText(menuReq.url, 'URL copied');
+            }}
+          >
+            Copy URL
+          </button>
+        </div>
       )}
       <Dialog
         open={!!confirmState}

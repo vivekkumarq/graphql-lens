@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0 (2026-12-02)
+
+- **JWT decoding**: a JSON Web Token sent in `Authorization` (or any other header) is decoded in the **Headers** tab: subject, email, issuer, audience, issue time, and whether it expires soon. A token that had already expired when the request was sent gets an **Expired token** flag at the top of the details, which explains most 401s at a glance.
+- **Repeated calls**: identical requests (same method, URL and body) sent within 2 s of each other get a **×N** badge, so duplicate fetches and refetch loops stand out.
+- **Hide noisy requests**: right-click a row (or Shift+F10), or use the Copy menu, and choose **Hide requests like this** to keep analytics or polling calls out of the list. REST calls are matched by method and path (ids such as `/users/42` count as `/users/:id`), GraphQL by operation name. The toolbar shows how many are hidden; show them again in Settings.
+- **Operation stats** (chart button in the toolbar): calls, errors, average and slowest time, total time and size per operation or endpoint, for the requests matching the filters. Sort by any column; click a name to list its calls.
+- **Copy as Python (requests)** and **Copy as axios**, credentials redacted like cURL and fetch().
+- **Export** to a **Postman collection** (GraphQL keeps its query and variables), and to ready-made test mocks for **Playwright** (`page.route`), **MSW 2** handlers or **Cypress** (`cy.intercept`): your captured responses served in tests, GraphQL matched by operation name (same variables preferred), REST by method and URL.
+- No new permissions and no new libraries.
+
 ## 1.3.1 (2026-11-27)
 
 - Fix: in a scrolled WebSocket **Event stream**, messages were drawn over the sticky Data / Length / Time header.

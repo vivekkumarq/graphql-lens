@@ -30,9 +30,11 @@ interface Props {
   onImport: () => void;
   onExport: () => void;
   onSettings: () => void;
+  onStats: () => void;
   shown: number;
   total: number;
   errorCount: number;
+  hiddenCount: number; // rows of hidden endpoints in this view
 }
 
 export function Toolbar({ searchRef, ...p }: Props) {
@@ -90,6 +92,24 @@ export function Toolbar({ searchRef, ...p }: Props) {
             ? `${p.total} request${p.total === 1 ? '' : 's'}`
             : `${p.shown} / ${p.total} requests`}
         </span>
+        {p.hiddenCount > 0 && (
+          <button
+            className="link-btn"
+            title="Requests you chose to hide. Show them again in Settings."
+            onClick={p.onSettings}
+          >
+            {p.hiddenCount} hidden
+          </button>
+        )}
+        <button
+          className="icon-btn"
+          title="Operation stats: calls, errors and time per operation"
+          aria-label="Operation stats"
+          onClick={p.onStats}
+          disabled={!p.total}
+        >
+          <Icon name="chart" />
+        </button>
         <button className="icon-btn" title="Import a HAR file" aria-label="Import HAR" onClick={p.onImport}>
           <Icon name="upload" />
         </button>

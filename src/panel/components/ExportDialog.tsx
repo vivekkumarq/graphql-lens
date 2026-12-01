@@ -1,12 +1,37 @@
 import { useState } from 'react';
 import type { GraphQLRequest } from '../../types/graphql';
 import { toHar, toJSONExport } from '../../export/har';
+import { toPostman } from '../../export/postman';
+import { mockModule, type MockTarget } from '../../export/mocks';
 import { downloadFile, fileStamp } from '../utils/format';
 import { toast } from '../utils/toast';
 import { Dialog } from './Dialog';
 import { Icon } from './Icon';
 
 type Scope = 'active' | 'selected' | 'visible' | 'all';
+type Format = 'har' | 'json' | 'postman' | MockTarget;
+
+const FORMATS: { id: Format; label: string; hint: string }[] = [
+  { id: 'har', label: 'HAR 1.2', hint: "Opens in any browser's DevTools and can be imported back here" },
+  {
+    id: 'json',
+    label: 'GraphQL JSON',
+    hint: 'Operations, variables and parsed responses, easy to read or diff',
+  },
+  {
+    id: 'postman',
+    label: 'Postman collection',
+    hint: 'Import in Postman or Insomnia; GraphQL keeps its query and variables',
+  },
+  { id: 'playwright', label: 'Playwright mocks', hint: 'page.route() serving these responses in your tests' },
+  { id: 'msw', label: 'MSW handlers', hint: 'Mock Service Worker 2 handlers serving these responses' },
+  {
+    id: 'cypress',
+    label: 'Cypress intercepts',
+    hint: 'cy.intercept() serving these responses in your tests',
+  },
+];
+const isMock = (f: Format): f is MockTarget => f === 'playwright' || f === 'msw' || f === 'cypress';
 
 export function ExportDialog({
   open,
@@ -34,17 +59,27 @@ export function ExportDialog({
     { id: 'all', label: `All captured requests (${all.length})`, items: all },
   ];
   const [scope, setScope] = useState<Scope>(selected.length > 1 ? 'selected' : active ? 'active' : 'visible');
-  const [format, setFormat] = useState<'har' | 'json'>('har');
+  const [format, setFormat] = useState<Format>('har');
   const [credentials, setCredentials] = useState(false);
   const chosen = scopes.find((s) => s.id === scope) ?? scopes[0]!;
 
   const run = () => {
     const opts = { includeCredentials: credentials };
-    const doc = format === 'har' ? toHar(chosen.items, opts) : toJSONExport(chosen.items, opts);
-    downloadFile(
-      `graphql-lens-${fileStamp()}.${format === 'har' ? 'har' : 'json'}`,
-      JSON.stringify(doc, null, 2),
-    );
+    if (isMock(format)) {
+      const { code, count } = mockModule(chosen.items, format);
+      if (!count) return toast('None of these requests has a loaded response to mock', 'error');
+      downloadFile(`graphql-lens-${format}-mocks-${fileStamp()}.js`, code, 'text/javascript');
+      toast(`Exported ${count} mocked response(s)`);
+      return onClose();
+    }
+    const doc =
+      format === 'har'
+        ? toHar(chosen.items, opts)
+        : format === 'postman'
+          ? toPostman(chosen.items, opts)
+          : toJSONExport(chosen.items, opts);
+    const ext = format === 'har' ? 'har' : format === 'postman' ? 'postman_collection.json' : 'json';
+    downloadFile(`graphql-lens-${fileStamp()}.${ext}`, JSON.stringify(doc, null, 2));
     toast(`Exported ${chosen.items.length} request(s)`);
     onClose();
   };
@@ -76,27 +111,30 @@ export function ExportDialog({
       </fieldset>
       <fieldset>
         <legend>Format</legend>
-        <label className="setting">
-          <input type="radio" name="format" checked={format === 'har'} onChange={() => setFormat('har')} />
-          <span>
-            HAR 1.2 <small>Opens in any browser's DevTools and can be imported back here</small>
-          </span>
-        </label>
-        <label className="setting">
-          <input type="radio" name="format" checked={format === 'json'} onChange={() => setFormat('json')} />
-          <span>
-            GraphQL JSON <small>Operations, variables and parsed responses, easy to read or diff</small>
-          </span>
-        </label>
+        {FORMATS.map((f) => (
+          <label key={f.id} className="setting">
+            <input type="radio" name="format" checked={format === f.id} onChange={() => setFormat(f.id)} />
+            <span>
+              {f.label} <small>{f.hint}</small>
+            </span>
+          </label>
+        ))}
       </fieldset>
       <label className="setting">
-        <input type="checkbox" checked={credentials} onChange={(e) => setCredentials(e.target.checked)} />
+        <input
+          type="checkbox"
+          checked={credentials && !isMock(format)}
+          disabled={isMock(format)}
+          onChange={(e) => setCredentials(e.target.checked)}
+        />
         <span>
           Include credentials
           <small>
-            {credentials
-              ? '⚠ Authorization, Cookie and API-key values will be in the file. Do not share it.'
-              : 'Sensitive header values are replaced with [redacted]'}
+            {isMock(format)
+              ? 'Mocks hold responses only, never request headers'
+              : credentials
+                ? '⚠ Authorization, Cookie and API-key values will be in the file. Do not share it.'
+                : 'Sensitive header values are replaced with [redacted]'}
           </small>
         </span>
       </label>

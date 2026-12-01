@@ -11,6 +11,7 @@ export interface Settings {
   maxResponseMB: number;
   captureWebSockets: boolean;
   captureRest: boolean; // plain fetch/XHR API calls next to GraphQL
+  hidden: string[]; // endpoint keys (see endpointOf) the user chose to hide from the list
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -24,6 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxResponseMB: 10,
   captureWebSockets: true,
   captureRest: true,
+  hidden: [],
 };
 
 const clamp = (v: unknown, min: number, max: number, fallback: number) =>
@@ -46,6 +48,12 @@ export function sanitizeSettings(raw: unknown): Settings {
     maxResponseMB: clamp(r.maxResponseMB, 1, 100, d.maxResponseMB),
     captureWebSockets: bool(r.captureWebSockets, d.captureWebSockets),
     captureRest: bool(r.captureRest, d.captureRest),
+    hidden: Array.isArray(r.hidden)
+      ? [...new Set(r.hidden.filter((h): h is string => typeof h === 'string' && h.length <= 2000))].slice(
+          0,
+          200,
+        )
+      : d.hidden,
   };
 }
 

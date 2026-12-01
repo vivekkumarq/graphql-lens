@@ -1,9 +1,11 @@
-import { memo, useId, useRef, useState } from 'react';
+import { memo, useId, useMemo, useRef, useState } from 'react';
 import type { GraphQLRequest } from '../../types/graphql';
 import type { Settings } from '../../storage/settings';
-import { hasCredentials, toCurl, toFetch } from '../../export/curl';
+import { hasCredentials, toAxios, toCurl, toFetch, toPython } from '../../export/curl';
 import { prettyJSON } from '../../graphql/formatter';
 import { authToken } from '../../network/headers';
+import { claimTime, expiredAt, headerJwts, span } from '../../network/jwt';
+import { endpointOf } from '../utils/endpoint';
 import { copyText } from '../utils/clipboard';
 import { formatBytes, formatDuration, formatTime } from '../utils/format';
 import { MethodTag, StatusBadge, TypeBadge } from './Badges';
@@ -60,6 +62,8 @@ type CopyWhat =
   | 'curl'
   | 'curl-auth'
   | 'fetch'
+  | 'python'
+  | 'axios'
   | 'token'
   | 'name'
   | 'url';
@@ -72,6 +76,7 @@ interface Props {
   onClose: () => void;
   confirm: (message: string) => Promise<boolean>;
   onExport: () => void;
+  onHide: (req: GraphQLRequest) => void;
 }
 
 /** Memoised: re-renders only when the shown request, tab or settings change, not on every new row. */
@@ -83,6 +88,7 @@ export const RequestDetails = memo(function RequestDetails({
   onClose,
   confirm,
   onExport,
+  onHide,
 }: Props) {
   const op = req.operations[0];
   const kind = req.kind ?? 'graphql';
@@ -94,6 +100,11 @@ export const RequestDetails = memo(function RequestDetails({
   const [tabsId] = useState(() => `tabs-${Math.random().toString(36).slice(2)}`);
   const errorCount = req.response.state === 'loaded' && !req.kind ? req.response.summary.errorCount : 0;
   const token = authToken(req.requestHeaders);
+  // a token that had already expired when the request was sent explains most 401s
+  const stale = useMemo(
+    () => headerJwts(req.requestHeaders).find((j) => expiredAt(j, req.timestamp)),
+    [req.requestHeaders, req.timestamp],
+  );
 
   const copy = async (what: CopyWhat) => {
     menu.current?.hidePopover();
@@ -142,6 +153,10 @@ export const RequestDetails = memo(function RequestDetails({
         return;
       case 'fetch':
         return copyText(toFetch(req, { includeCredentials: false }), 'fetch() copied (credentials redacted)');
+      case 'python':
+        return copyText(toPython(req, { includeCredentials: false }), 'Python copied (credentials redacted)');
+      case 'axios':
+        return copyText(toAxios(req, { includeCredentials: false }), 'axios copied (credentials redacted)');
       case 'token':
         return copyText(token ?? '', 'Authorization token copied');
       case 'name':
@@ -202,6 +217,8 @@ export const RequestDetails = memo(function RequestDetails({
                 {item('curl', 'Copy as cURL')}
                 {item('curl-auth', 'Copy as cURL with credentials…', !hasCredentials(req))}
                 {item('fetch', 'Copy as fetch()')}
+                {item('python', 'Copy as Python (requests)')}
+                {item('axios', 'Copy as axios')}
                 <hr />
               </>
             )}
@@ -219,6 +236,13 @@ export const RequestDetails = memo(function RequestDetails({
             <button role="menuitem" onClick={() => (menu.current?.hidePopover(), onExport())}>
               Export…
             </button>
+            <button
+              role="menuitem"
+              title={`Hide every request like this: ${endpointOf(req).key}. Show them again in Settings.`}
+              onClick={() => (menu.current?.hidePopover(), onHide(req))}
+            >
+              Hide requests like this
+            </button>
           </div>
           <button
             className="icon-btn"
@@ -235,6 +259,14 @@ export const RequestDetails = memo(function RequestDetails({
           <span>{formatBytes(req.size)}</span>
           <span title={new Date(req.timestamp).toString()}>{formatTime(req.timestamp)}</span>
           {req.httpVersion && <span>{req.httpVersion.toUpperCase()}</span>}
+          {stale && (
+            <span
+              className="pill pill-bad"
+              title={`The JWT in ${stale.header} expired ${span(req.timestamp - (claimTime(stale.claims, 'exp') ?? 0))} before this request was sent. See Headers.`}
+            >
+              <Icon name="alert" size={11} /> Expired token
+            </span>
+          )}
           {req.transport !== 'http' && (
             <span className="pill">
               {req.transport === 'websocket'

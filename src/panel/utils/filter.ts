@@ -1,5 +1,6 @@
 import type { GraphQLRequest } from '../../types/graphql';
 import { statusClass } from '../../shared/http-status';
+import { endpointOf } from './endpoint';
 
 export type TypeFilter =
   | 'all'
@@ -21,6 +22,7 @@ export interface Filters {
   text: string;
   type: TypeFilter;
   status: StatusFilter;
+  hidden?: ReadonlySet<string>; // endpoint keys hidden by the user
 }
 
 export const hasErrors = (r: GraphQLRequest): boolean =>
@@ -71,6 +73,7 @@ export function filterRequests(requests: GraphQLRequest[], f: Filters): GraphQLR
   const re = text ? new RegExp(escapeRegExp(text), 'i') : null;
   return requests.filter((r) => {
     if (isSocket(r) !== (f.type === 'ws')) return false;
+    if (f.hidden?.size && f.hidden.has(endpointOf(r).key)) return false;
     if (f.status !== 'all' && statusClass(r.status) !== f.status) return false;
     switch (f.type) {
       case 'errors':
